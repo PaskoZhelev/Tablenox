@@ -53,6 +53,7 @@ const paths: Record<string, string> = {
   timer: 'M12 22a8 8 0 100-16 8 8 0 000 16zM12 10v4l2.5 2M9 2h6M12 2v4',
   counter: 'M4 5h16v14H4zM8 12h3M9.5 10.5v3M14 12h2',
   holder: 'M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2',
+  recall: 'M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M12 7v9M8 12l4 4 4-4',
   label: 'M4 7V4h16v3M9 20h6M12 4v16',
   button: 'M4 8h16a2 2 0 012 2v4a2 2 0 01-2 2H4a2 2 0 01-2-2v-4a2 2 0 012-2zM7 12h6',
   bolt: 'M13 2L3 14h9l-1 8 10-12h-9z',

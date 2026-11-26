@@ -25,7 +25,7 @@ type Update = (patch: ObjectPatch, coalesceKey?: string) => void;
 const STEP_ICONS: Record<StepType, IconName> = {
   move: 'move',
   pick: 'card',
-  recall: 'reset',
+  recall: 'recall',
   rotate: 'rotate',
   flip: 'flip',
   shuffle: 'shuffle',

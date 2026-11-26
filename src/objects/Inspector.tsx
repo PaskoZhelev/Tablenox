@@ -69,6 +69,7 @@ import {
   pileHasHome,
   pileHolders,
   ROTATION_CHOICES,
+  spreadsVertically,
 } from '../domain/rules';
 import {
   DIE_SIDES,
@@ -1043,7 +1044,7 @@ function BagEditor({ o, update }: { o: BagObject; update: Update }) {
           <Icon name="shuffle" size={14} /> Shuffle
         </button>
         <button type="button" className="btn btn-small" disabled={out === 0} onClick={() => recallToBag(o.id)}>
-          <Icon name="reset" size={14} /> Recall everything
+          <Icon name="recall" size={14} /> Recall everything
         </button>
         <button type="button" className="btn btn-small" disabled={o.items.length === 0} onClick={() => drawFromBag(o.id)}>
           <Icon name="draw" size={14} /> Draw one
@@ -1135,7 +1136,7 @@ function KindFields({ o, update }: { o: TabletopObject; update: Update }) {
                 <Icon name="shuffle" size={14} /> Shuffle
               </button>
               <button type="button" className="btn btn-small" disabled={!pileHasHome(table, o)} onClick={() => returnPileToHolders(o.id)}>
-                <Icon name="reset" size={14} /> Return cards to holders
+                <Icon name="recall" size={14} /> Return cards to holders
               </button>
             </div>
             <p className="hint">
@@ -1170,10 +1171,22 @@ function KindFields({ o, update }: { o: TabletopObject; update: Update }) {
             />
             {o.layout === 'spread' && (
               <SelectField
+                label="Spread direction"
+                value={o.spreadDirection ?? 'auto'}
+                options={[
+                  { value: 'auto', label: 'Along the long side' },
+                  { value: 'horizontal', label: 'Horizontal (a row)' },
+                  { value: 'vertical', label: 'Vertical (a column)' },
+                ]}
+                onChange={(direction) => update({ spreadDirection: direction === 'auto' ? undefined : direction })}
+              />
+            )}
+            {o.layout === 'spread' && (
+              <SelectField
                 label="Card alignment"
                 value={o.spreadAlign ?? 'center'}
                 options={
-                  o.height > o.width
+                  spreadsVertically(o)
                     ? [
                         { value: 'start', label: 'Top' },
                         { value: 'center', label: 'Center' },

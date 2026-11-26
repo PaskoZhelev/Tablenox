@@ -1148,6 +1148,29 @@ describe('deck rules', () => {
     expect(gapped.gap!.y).toBeLessThan(gapped.slots[0].y);
   });
 
+  it('a spread can be set to run horizontally or vertically whatever the holder shape', () => {
+    let s = tableOf(fixtureGame());
+    const id = deckOf(s).id;
+    const holder = () => s.objects.find((o) => o.id === id) as DeckObject;
+    s = applyCommand(s, {
+      type: 'UpdateObject',
+      id,
+      patch: { layout: 'spread', width: 900, height: 900 * 0.9, spreadDirection: 'vertical' },
+    });
+    let slots = cardSlots(s.objects, holder());
+    expect(new Set(slots.map((sl) => sl.x)).size).toBe(1);
+    expect(slots[4].y).toBeGreaterThan(slots[0].y);
+    const mid = { x: holder().position.x + holder().width / 2, y: 0 };
+    expect(spreadInsertIndex(s.objects, holder(), { ...mid, y: holder().position.y + 1 })).toBe(holder().cards.length);
+    s = applyCommand(s, { type: 'UpdateObject', id, patch: { width: 300, height: 900, spreadDirection: 'horizontal' } });
+    slots = cardSlots(s.objects, holder());
+    expect(new Set(slots.map((sl) => sl.y)).size).toBe(1);
+    expect(slots[4].x).toBeGreaterThan(slots[0].x);
+    // Back to the default, a tall holder spreads down again.
+    s = applyCommand(s, { type: 'UpdateObject', id, patch: { spreadDirection: undefined } });
+    expect(new Set(cardSlots(s.objects, holder()).map((sl) => sl.x)).size).toBe(1);
+  });
+
   it('a spread lines its cards up left, centred (default) or right in the holder', () => {
     let s = tableOf(fixtureGame());
     const id = deckOf(s).id;
@@ -1166,9 +1189,17 @@ describe('deck rules', () => {
     s = applyCommand(s, { type: 'UpdateObject', id, patch: { spreadAlign: 'end' } });
     expect(span().right).toBeLessThan(centred.right);
     expect(span().right).toBeLessThan(span().left);
-    // Drops still land by position.
+    // Lined up at the end, the spread grows towards the start: the top card is left-most and drawn last.
+    const slots = cardSlots(s.objects, holder());
+    expect(slots.map((sl) => sl.index)).toEqual([4, 3, 2, 1, 0]);
+    expect(slots[4].x).toBeLessThan(slots[0].x);
+    const gapped = spreadLayout(s.objects, holder(), 0);
+    expect(gapped.gap!.x).toBeLessThan(Math.min(...gapped.slots.map((sl) => sl.x)));
+    // Drops still land by position: before the top card goes on top, past the bottom card at the bottom.
     const p = { x: holder().position.x + 1, y: holder().position.y + holder().height / 2 };
-    expect(spreadInsertIndex(s.objects, holder(), p)).toBe(holder().cards.length);
+    expect(spreadInsertIndex(s.objects, holder(), p)).toBe(0);
+    const q = { x: holder().position.x + holder().width - 1, y: p.y };
+    expect(spreadInsertIndex(s.objects, holder(), q)).toBe(holder().cards.length);
   });
 
   it('a holder can turn the cards it shows by any angle; they still come out upright', () => {

@@ -51,9 +51,24 @@ export function isSpread(deck: DeckObject): boolean {
   return !deck.isPile && deck.layout === 'spread';
 }
 
-/** A spread runs down a holder that is taller than it is wide. */
+/** A spread runs down a holder set to `vertical`, or (no direction set) one that is taller than it is wide. */
 export function spreadsVertically(deck: DeckObject): boolean {
+  if (deck.spreadDirection) return deck.spreadDirection === 'vertical';
   return deck.height > deck.width;
+}
+
+/**
+ * A spread lined up at the end (right, or bottom when it runs down) grows from that end: its bottom card lies there
+ * and the top card (and every card put in after it) nearest the start.
+ */
+export function spreadsFromEnd(deck: DeckObject): boolean {
+  return isSpread(deck) && deck.spreadAlign === 'end';
+}
+
+/** How far `local` (in the holder's own frame) lies along a spread, counted from the end its bottom card is at. */
+export function alongSpread(deck: DeckObject, local: Vec2): number {
+  const v = spreadsVertically(deck) ? local.y : local.x;
+  return spreadsFromEnd(deck) ? -v : v;
 }
 
 const normalizeDegrees = (d: number) => ((d % 360) + 360) % 360;
@@ -211,13 +226,12 @@ export function pieceStackOf(objects: readonly TabletopObject[], id: string): Pi
   return undefined;
 }
 
-/** The pieces of a spread holder in their order along it (first = nearest the start of the row / column). */
+/**
+ * The pieces of a spread holder in their order along it (first = nearest the start of the row / column, or nearest
+ * its end when it grows from there, `spreadsFromEnd`).
+ */
 function spreadPieces(objects: readonly TabletopObject[], deck: DeckObject): TabletopObject[] {
-  const vertical = spreadsVertically(deck);
-  const along = (o: TabletopObject) => {
-    const p = toLocal(objectCenter(o), deck);
-    return vertical ? p.y : p.x;
-  };
+  const along = (o: TabletopObject) => alongSpread(deck, toLocal(objectCenter(o), deck));
   return [...holderPieces(objects, deck)].sort((a, b) => along(a) - along(b) || a.zIndex - b.zIndex);
 }
 
@@ -309,18 +323,16 @@ export function spreadLayout(
   const avail = length - HOLDER_PADDING * 2;
   const step = places > 1 ? Math.min(slotMain + 8, Math.max(8, (avail - slotMain) / (places - 1))) : 0;
   const total = slotMain + step * (places - 1);
-  const align = deck.spreadAlign ?? 'center';
-  const start =
-    align === 'start'
-      ? HOLDER_PADDING
-      : align === 'end'
-        ? Math.max(HOLDER_PADDING, length - HOLDER_PADDING - total)
-        : Math.max(HOLDER_PADDING, (length - total) / 2);
+  // Lined up at the end, the spread is laid out as if from the start and then mirrored, so it grows towards the start.
+  const fromEnd = spreadsFromEnd(deck);
+  const start = (deck.spreadAlign ?? 'center') === 'center' ? Math.max(HOLDER_PADDING, (length - total) / 2) : HOLDER_PADDING;
   const place = (along: number, size: { width: number; height: number }) => {
     const across = (cross(deck) - cross(size)) / 2;
-    return vertical ? { x: across, y: along, ...size } : { x: along, y: across, ...size };
+    const at = fromEnd ? length - along - main(size) : along;
+    return vertical ? { x: across, y: at, ...size } : { x: at, y: across, ...size };
   };
-  // The bottom card (last index) comes first, the top card (index 0) last (right-most / bottom-most) and drawn last.
+  // The bottom card (last index) comes first, the top card (index 0) last (right-most / bottom-most, or left-most /
+  // top-most when it grows from the end) and drawn last.
   // The gap takes the place the inserted card would get: after every card with index >= `at`.
   const placeOf = (i: number) => (withGap && i < at ? cardPlaces - 1 - i : n - 1 - i);
   const slots = looks

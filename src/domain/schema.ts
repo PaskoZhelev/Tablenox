@@ -124,6 +124,7 @@ const deckSchema = z.object({
   cardsZ: finite.optional(),
   layout: z.enum(['stack', 'spread']).optional(),
   spreadAlign: z.enum(['start', 'center', 'end']).optional(),
+  spreadDirection: z.enum(['horizontal', 'vertical']).optional(),
   color: color.optional(),
   strokeColor: color.optional(),
   fillOpacity: z.number().min(0).max(1).optional(),

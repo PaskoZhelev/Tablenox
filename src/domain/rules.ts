@@ -2,6 +2,7 @@ import { applyCommand, type Command } from './commands';
 import { newId } from './ids';
 import { objectCenter } from './geometry';
 import {
+  alongSpread,
   collectsDrops,
   holderPieces,
   isSpread,
@@ -12,7 +13,6 @@ import {
   pointInObject,
   spreadLayout,
   spreadPiecesOf,
-  spreadsVertically,
   stacksPieces,
   toLocal,
   type CardSlot,
@@ -193,7 +193,8 @@ function topmostSurface(objects: TabletopObject[], obj: TabletopObject, center: 
 /**
  * Where the visible cards of a holder/pile sit, in its own frame, in drawing order (bottom first). A stack
  * shows only its top card, centred. A spread lays every card out along the holder's long side: left to right
- * (top card right-most) in a wide holder, top to bottom (top card bottom-most) in a tall one.
+ * (top card right-most) in a wide holder, top to bottom (top card bottom-most) in a tall one, mirrored when it is
+ * lined up at the end (`spreadsFromEnd`).
  */
 export function cardSlots(objects: TabletopObject[], deck: DeckObject): CardSlot[] {
   return spreadLayout(objects, deck).slots;
@@ -226,12 +227,12 @@ function normalizeDegrees(d: number): number {
 
 /**
  * Where a card dropped with its centre at world point `p` goes in a spread holder: the index in `cards`
- * (0 = top: right-most, or bottom-most in a column). It lands after every card whose middle is before `p`.
+ * (0 = top: right-most, or bottom-most in a column; left-most / top-most when it grows from the end). It lands
+ * above every card whose middle is before `p` counted from the bottom card's end (`alongSpread`).
  */
 export function spreadInsertIndex(objects: TabletopObject[], deck: DeckObject, p: Vec2): number {
-  const local = toLocal(p, deck);
-  const vertical = spreadsVertically(deck);
-  const before = cardSlots(objects, deck).filter((s) => (vertical ? s.y + s.height / 2 < local.y : s.x + s.width / 2 < local.x)).length;
+  const at = alongSpread(deck, toLocal(p, deck));
+  const before = cardSlots(objects, deck).filter((s) => alongSpread(deck, { x: s.x + s.width / 2, y: s.y + s.height / 2 }) < at).length;
   return deck.cards.length - before;
 }
 
@@ -477,11 +478,7 @@ export function resolveGroupDrop(
     const index = isSpread(target)
       ? spreadInsertIndex(state.objects, target, objectCenter(placed.find((o) => o.id === leaderId)!))
       : undefined;
-    const vertical = spreadsVertically(target);
-    const along = (o: TabletopObject) => {
-      const p = toLocal(objectCenter(o), target);
-      return vertical ? p.y : p.x;
-    };
+    const along = (o: TabletopObject) => alongSpread(target, toLocal(objectCenter(o), target));
     // A spread takes the cards side by side in the order they lie along it (each one goes in after the previous one);
     // a stack takes them from the bottom of the selection up, so the top-most one ends on top.
     const order = index === undefined ? sortByStacking(takenIn, state.objects) : [...takenIn].sort((a, b) => along(a) - along(b));

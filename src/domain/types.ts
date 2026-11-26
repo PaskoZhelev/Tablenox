@@ -100,6 +100,9 @@ export type HolderLayout = 'stack' | 'spread';
 /** Where a spread's cards sit along the holder when they don't fill it: `start` = left (top when it runs down). */
 export type SpreadAlign = 'start' | 'center' | 'end';
 
+/** Which way a spread runs: a row or a column. Missing means along the holder's long side. */
+export type SpreadDirection = 'horizontal' | 'vertical';
+
 /** `keep`: a card comes out as it lies (cards without a stored side lie face down). */
 export type DrawSide = 'keep' | 'faceUp' | 'faceDown';
 
@@ -114,7 +117,10 @@ export type HolderShape = (typeof HOLDER_SHAPES)[number];
  */
 export interface DeckObject extends BaseObject {
   kind: 'deck';
-  /** Cards currently in the holder. Index 0 is the TOP (in a spread: the right-most card, or bottom-most when it runs down). */
+  /**
+   * Cards currently in the holder. Index 0 is the TOP (in a spread: the right-most card, or bottom-most when it runs
+   * down; left-most / top-most when the spread is lined up at the end, `spreadsFromEnd`).
+   */
   cards: CardDef[];
   /** Full, ordered card definition used by Reset (empty for piles and plain holders). */
   initialCards: CardDef[];
@@ -141,6 +147,8 @@ export interface DeckObject extends BaseObject {
   layout?: HolderLayout;
   /** Spreads only: where the cards sit along the holder (left / centre / right, or top / centre / bottom). Missing means `center`. */
   spreadAlign?: SpreadAlign;
+  /** Spreads only: a row (`horizontal`) or a column (`vertical`). Missing means along the long side (`spreadsVertically`). */
+  spreadDirection?: SpreadDirection;
   /** Zone fill colour; missing means grey. */
   color?: string;
   /** Zone outline colour; missing means the fill colour. */

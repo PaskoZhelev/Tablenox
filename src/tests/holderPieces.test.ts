@@ -85,6 +85,24 @@ describe('pieces in holders', () => {
     expect(d1.position.x + d1.width).toBeLessThanOrEqual(h.position.x + h.width);
   });
 
+  it('a spread lined up at the end keeps its pieces in the order they were dropped along it', () => {
+    let s = setup();
+    const h = holderOf(s);
+    s = applyCommand(s, { type: 'UpdateObject', id: h.id, patch: { spreadAlign: 'end' } });
+    const cy = h.position.y + h.height / 2;
+    s = dropAt(s, 'd1', { x: h.position.x + 400, y: cy });
+    s = dropAt(s, 'd2', { x: h.position.x + 100, y: cy });
+    s = dropAt(s, 'd3', { x: h.position.x + h.width - 5, y: cy });
+    const xs = () => ['d2', 'd1', 'd3'].map((id) => find(s, id).position.x);
+    const [a, b, c] = xs();
+    expect(a).toBeLessThan(b);
+    expect(b).toBeLessThan(c);
+    expect(c + find(s, 'd3').width).toBeLessThanOrEqual(h.position.x + h.width - 10);
+    // Settling again (any later command) leaves them in place.
+    s = applyCommand(s, { type: 'UpdateObject', id: h.id, patch: { label: 'x' } });
+    expect(xs()).toEqual([a, b, c]);
+  });
+
   it('a piece taken out of a spread closes the gap; Shift places one freely without putting it in', () => {
     let s = setup();
     const h = holderOf(s);

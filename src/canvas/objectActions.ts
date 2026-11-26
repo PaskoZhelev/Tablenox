@@ -191,7 +191,13 @@ function getGroupGameActions(ids: string[], table: TableState, primary: boolean,
   }
   const homeless = cards.every((o) => (o.kind === 'card' ? !homeDeckOf(table, o) : !pileHasHome(table, o)));
   if (!homeless) {
-    actions.push({ id: 'return', label: 'Return cards to their holders', icon: 'reset', run: () => returnCardsToHolders(ids), primary });
+    actions.push({
+      id: 'return',
+      label: 'Return cards to their holders',
+      icon: 'recall',
+      run: () => returnCardsToHolders(ids),
+      primary,
+    });
   }
   const dice = table.objects.filter((o) => o.kind === 'die' && ids.includes(o.id)).length;
   if (dice > 0) {
@@ -223,10 +229,10 @@ export function getObjectActions(o: TabletopObject, mode: Mode, table: TableStat
       actions.push({ id: 'flip', label: 'Flip', icon: 'flip', run: () => flipCard(o.id), primary: true, shortcut: 'F' });
       pushRotate(actions, o, table, true);
       if (homeDeckOf(table, o)) {
-        actions.push({ id: 'return', label: 'Return to holder', icon: 'deck', run: () => returnCardToDeck(o.id), primary: true });
+        actions.push({ id: 'return', label: 'Return to holder', icon: 'recall', run: () => returnCardToDeck(o.id), primary: true });
       }
       if (bagOf(table, o)) {
-        actions.push({ id: 'return-bag', label: 'Return to bag', icon: 'bag', run: () => returnToBag(o.id), primary: true });
+        actions.push({ id: 'return-bag', label: 'Return to bag', icon: 'recall', run: () => returnToBag(o.id), primary: true });
       }
       break;
     }
@@ -239,7 +245,7 @@ export function getObjectActions(o: TabletopObject, mode: Mode, table: TableStat
         actions.push({ id: 'shuffle', label: 'Shuffle', icon: 'shuffle', run: () => shuffleBag(o.id), primary: true, shortcut: 'S' });
       }
       if (table.objects.some((x) => x.bagId === o.id)) {
-        actions.push({ id: 'recall', label: 'Recall everything to the bag', icon: 'reset', run: () => recallToBag(o.id), primary: true });
+        actions.push({ id: 'recall', label: 'Recall everything to the bag', icon: 'recall', run: () => recallToBag(o.id), primary: true });
       }
       break;
     }
@@ -249,7 +255,7 @@ export function getObjectActions(o: TabletopObject, mode: Mode, table: TableStat
         actions.push({
           id: 'return',
           label: 'Return cards to their holders',
-          icon: 'reset',
+          icon: 'recall',
           run: () => returnPileToHolders(o.id),
           primary: true,
         });
@@ -322,7 +328,7 @@ export function getObjectActions(o: TabletopObject, mode: Mode, table: TableStat
     case 'die':
       actions.push({ id: 'roll', label: 'Roll', icon: 'dice', run: () => rollDie(o.id), primary: true, shortcut: 'R' });
       if (bagOf(table, o)) {
-        actions.push({ id: 'return-bag', label: 'Return to bag', icon: 'bag', run: () => returnToBag(o.id), primary: true });
+        actions.push({ id: 'return-bag', label: 'Return to bag', icon: 'recall', run: () => returnToBag(o.id), primary: true });
       }
       break;
     case 'button':
@@ -343,12 +349,12 @@ export function getObjectActions(o: TabletopObject, mode: Mode, table: TableStat
         actions.push({ id: 'take-tokens', label: 'Take several tokens…', icon: 'draw', run: () => void promptTakeTokens(o.id) });
       }
       if (tokensTakenFrom(table, o).length > 0) {
-        actions.push({ id: 'recall-tokens', label: 'Recall all tokens', icon: 'reset', run: () => recallTokens(o.id), primary: true });
+        actions.push({ id: 'recall-tokens', label: 'Recall all tokens', icon: 'recall', run: () => recallTokens(o.id), primary: true });
       } else if (tokenSourceOf(table, o)) {
-        actions.push({ id: 'recall-token', label: 'Return to stack', icon: 'reset', run: () => recallTokens(o.id), primary: true });
+        actions.push({ id: 'recall-token', label: 'Return to stack', icon: 'recall', run: () => recallTokens(o.id), primary: true });
       }
       if (bagOf(table, o)) {
-        actions.push({ id: 'return-bag', label: 'Return to bag', icon: 'bag', run: () => returnToBag(o.id), primary: true });
+        actions.push({ id: 'return-bag', label: 'Return to bag', icon: 'recall', run: () => returnToBag(o.id), primary: true });
       }
       pushRotate(actions, o, table);
       break;
@@ -375,7 +381,7 @@ export function getObjectActions(o: TabletopObject, mode: Mode, table: TableStat
     case 'label':
       pushRotate(actions, o, table);
       if (bagOf(table, o)) {
-        actions.push({ id: 'return-bag', label: 'Return to bag', icon: 'bag', run: () => returnToBag(o.id) });
+        actions.push({ id: 'return-bag', label: 'Return to bag', icon: 'recall', run: () => returnToBag(o.id) });
       }
       break;
     default:
