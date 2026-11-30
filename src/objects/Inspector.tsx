@@ -1,6 +1,17 @@
 import { memo, useState } from 'react';
 import { Icon } from '../components/Icon';
-import { CheckboxField, ColorField, FileButton, ImageField, NumberField, OpacityField, SelectField, TextField } from '../components/fields';
+import {
+  CheckboxField,
+  ColorField,
+  Field,
+  FileButton,
+  ImageField,
+  NumberField,
+  OpacityField,
+  SelectField,
+  TextField,
+} from '../components/fields';
+import { formatAttributes, parseAttributes, sameAttributes } from '../domain/cardFilter';
 import { IMAGE_ACCEPT, uploadImages } from '../components/upload';
 import { AssetThumb } from '../components/AssetThumb';
 import {
@@ -80,6 +91,7 @@ import {
   TOKEN_SHAPES,
   type BagItem,
   type BagObject,
+  type CardAttributes,
   type CardDef,
   type DeckObject,
   type DieFace,
@@ -457,6 +469,45 @@ function PositionInput({ index, count, onMoveTo }: { index: number; count: numbe
   );
 }
 
+/** A card's attributes typed as "type=enemy, cost=3"; commits on Enter / leaving the field. */
+function AttributesInput({
+  value,
+  label,
+  onCommit,
+  className,
+}: {
+  value: CardAttributes | undefined;
+  label: string;
+  onCommit: (attrs: CardAttributes | undefined) => void;
+  className?: string;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    setDraft(null);
+    const next = parseAttributes(draft);
+    if (!sameAttributes(next, value)) onCommit(next);
+  };
+  return (
+    <input
+      className={className}
+      aria-label={label}
+      title="Attributes for automations, e.g. type=enemy, cost=3 (If steps and “only cards with a matching attribute”)"
+      placeholder="attributes, e.g. type=enemy, cost=3"
+      value={draft ?? formatAttributes(value)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        else if (e.key === 'Escape') {
+          setDraft(null);
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
 const CardDefRow = memo(function CardDefRow({
   def,
   index,
@@ -573,6 +624,12 @@ const CardDefRow = memo(function CardDefRow({
       >
         <Icon name="trash" size={14} />
       </button>
+      <AttributesInput
+        className="card-def-attrs"
+        label={`Attributes of card ${index + 1}`}
+        value={def.attributes}
+        onCommit={(attributes) => onChange({ attributes })}
+      />
     </li>
   );
 });
@@ -1122,6 +1179,13 @@ function KindFields({ o, update }: { o: TabletopObject; update: Update }) {
           <ImageField label="Face image" assetId={o.faceAssetId} onChange={(faceAssetId) => update({ faceAssetId })} />
           <ColorField label="Back colour" value={o.backColor} onChange={(backColor) => update({ backColor }, `back:${o.id}`)} />
           <ImageField label="Back image" assetId={o.backAssetId} onChange={(backAssetId) => update({ backAssetId })} />
+          {homeDeckOf(table, o) ? (
+            <p className="hint">Its attributes for automations are set in its holder’s card list.</p>
+          ) : (
+            <Field label="Attributes (for automations)">
+              <AttributesInput label="Card attributes" value={o.attributes} onCommit={(attributes) => update({ attributes })} />
+            </Field>
+          )}
           <p className="hint">Drop a card onto a holder to put it in (in Edit mode it joins that holder's card list).</p>
         </Section>
       );

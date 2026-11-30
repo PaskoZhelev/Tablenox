@@ -3038,6 +3038,116 @@ test('automation: a step can use the value of objects on the table, e.g. add the
   expect(errors).toEqual([]);
 });
 
+test('automation: If / Repeat blocks, a Show message step, and moving only cards with a matching attribute', async ({ page }) => {
+  const errors = collectConsoleErrors(page);
+  await addSampleAndPlay(page);
+  await switchMode(page, 'edit');
+  await page.getByRole('button', { name: 'Add object' }).click();
+  await page.getByRole('menuitem', { name: 'Automation button' }).click();
+  await page.getByRole('button', { name: 'Properties panel' }).click();
+  await page
+    .getByRole('complementary', { name: 'Properties' })
+    .getByRole('button', { name: /^Automations/ })
+    .click();
+  const panel = page.getByRole('complementary', { name: 'Automations' });
+  const addStep = (type: string) =>
+    panel.getByRole('group', { name: 'Add a step' }).getByRole('button', { name: type, exact: true }).click();
+  const commit = async (label: string, value: string) => {
+    const field = panel.getByLabel(label, { exact: true });
+    await field.fill(value);
+    await field.press('Enter');
+  };
+  const dieId = await obj<string>(page, 'White die 1', 'o.id');
+
+  // 1: set the die to 6.
+  await addStep('Roll or set dice');
+  await pickStepObject(page, panel, 'White die 1');
+  await panel.getByLabel('Dice').selectOption('set');
+  await commit('Face', '6');
+  // 2: If the die shows at least 5, then show a dialog with its value.
+  await addStep('If / else');
+  await pickStepObject(page, panel, 'White die 1');
+  await panel.getByLabel('Comparison').selectOption('ge');
+  await commit('Compare with', '5');
+  await expect(panel.getByRole('button', { name: 'If (value of White die 1) ≥ 5' })).toBeVisible();
+  await panel.getByLabel('Add a step to Then (step 2)').selectOption('message');
+  const text = panel.getByRole('textbox', { name: 'Text', exact: true });
+  await text.fill('High roll: {value}');
+  await text.blur();
+  await panel.getByLabel('Show it as').selectOption('dialog');
+  await pickStepObject(page, panel, 'White die 1', 'Pick values on table');
+  // A counter step added to Else, moved out of the block and into it again (at the end of Then).
+  await panel.getByLabel('Add a step to Else (step 2)').selectOption('counter');
+  await pickStepObject(page, panel, 'Round');
+  await commit('Amount', '5');
+  await panel.getByRole('button', { name: 'Move step 2 else 1 out of its block' }).click();
+  await expect.poll(() => obj<string[]>(page, 'Button', 'o.steps.map(s => s.type)')).toEqual(['roll', 'if', 'counter']);
+  await panel.getByRole('button', { name: 'Move step 3 into the block above' }).click();
+  await expect.poll(() => obj<string[]>(page, 'Button', 'o.steps[1].thenSteps.map(s => s.type)')).toEqual(['message', 'counter']);
+  // 3: Repeat twice: move one card whose type is gold from the Bonus deck to the Discard.
+  await addStep('Repeat');
+  await panel.getByLabel('Add a step to Each time (step 3)').selectOption('move');
+  await pickStepObject(page, panel, 'Bonus deck');
+  await pickStepObject(page, panel, 'Discard', 'Pick destinations on table');
+  await commit('Cards or pieces taken from each holder / pile / bag (empty = all)', '1');
+  await panel.getByLabel('Only cards with a matching attribute').check();
+  await commit('Attribute', 'type');
+  await commit('Value', 'gold');
+  await expect
+    .poll(() => obj(page, 'Button', 'o.steps'))
+    .toMatchObject([
+      { type: 'roll', mode: 'set', value: 6 },
+      {
+        type: 'if',
+        op: 'ge',
+        value: 5,
+        objectIds: [dieId],
+        thenSteps: [
+          { type: 'message', show: 'dialog', text: 'High roll: {value}', valueFrom: [dieId] },
+          { type: 'counter', amount: 5 },
+        ],
+        elseSteps: [],
+      },
+      { type: 'repeat', times: 2, steps: [{ type: 'move', count: 1, where: { attribute: 'type', op: 'eq', value: 'gold' } }] },
+    ]);
+  await expect(panel.getByRole('button', { name: 'Repeat 2 times' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Close automations panel' }).click();
+  await expect(panel).toHaveCount(0);
+
+  // Only the Bonus deck's first card is gold (attributes are set in the card list).
+  const deckId = await obj<string>(page, 'Bonus deck', 'o.id');
+  await storeState(page, `(s) => { s.setUi({ inspectorOpen: true }); s.select(${JSON.stringify(deckId)}); }`);
+  const props = page.getByRole('complementary', { name: 'Properties' });
+  const attrs = props.getByLabel('Attributes of card 1', { exact: true });
+  await attrs.fill('type = gold, value=3');
+  await attrs.press('Enter');
+  await expect.poll(() => obj(page, 'Bonus deck', 'o.initialCards[0].attributes')).toEqual({ type: 'gold', value: '3' });
+  await expect(attrs).toHaveValue('type=gold, value=3');
+  // Row 1 may hold copies: each of them is gold, and two rounds move at most two.
+  const golds = await obj<string[]>(
+    page,
+    'Bonus deck',
+    "o.cards.filter(c => o.initialCards.find(d => d.id === c.id)?.attributes?.type === 'gold').map(c => c.id).slice(0, 2)",
+  );
+  const deckSize = await obj<number>(page, 'Bonus deck', 'o.cards.length');
+  await page.getByRole('button', { name: 'Properties panel', exact: true }).click();
+
+  await switchMode(page, 'play');
+  const round = await obj<number>(page, 'Round', 'o.value');
+  await clickObject(page, 'Button');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('High roll: 6');
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(await obj<number>(page, 'Round', 'o.value')).toBe(round + 5);
+  // Only gold cards go to the Discard, one per round.
+  expect(golds.length).toBeGreaterThan(0);
+  expect((await obj<string[]>(page, 'Discard', 'o.cards.map(c => c.id)')).sort()).toEqual([...golds].sort());
+  expect(await obj<number>(page, 'Bonus deck', 'o.cards.length')).toBe(deckSize - golds.length);
+  expect(errors).toEqual([]);
+});
+
 test('copy objects in one game and paste them into another (also after a reload)', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await addSampleAndPlay(page);

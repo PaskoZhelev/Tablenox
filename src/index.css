@@ -2128,3 +2128,43 @@ button.pick-chip-name:hover {
   background: #10141a;
   border: 1px solid var(--border);
 }
+
+/* Automation blocks (If / Repeat) and card attributes. */
+.card-def-row .card-def-attrs {
+  flex: 1 1 100%;
+  font-size: 12px;
+}
+.step-block {
+  margin: 0 6px 6px 22px;
+  border-left: 2px solid var(--accent, #4f8cff);
+  padding-left: 6px;
+}
+.step-branch + .step-branch {
+  margin-top: 4px;
+}
+.step-branch-head {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+  padding: 2px 0;
+}
+.step-branch .step-list {
+  margin: 2px 0;
+}
+.step-branch-empty {
+  margin: 2px 0;
+}
+.step-add-select {
+  font-size: 12px;
+  margin: 2px 0 4px;
+  max-width: 100%;
+}
+.filter-fields {
+  border-left: 2px solid var(--border);
+  padding-left: 8px;
+}
+.modal-message {
+  white-space: pre-line;
+}

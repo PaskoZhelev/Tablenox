@@ -1,4 +1,5 @@
 import { newId } from './ids';
+import { sameAttributes } from './cardFilter';
 import { boxesOverlap } from './geometry';
 import type {
   BagItem,
@@ -218,7 +219,8 @@ export function sameCardLook(a: CardDef, b: CardDef): boolean {
     a.backAssetId === b.backAssetId &&
     a.backColor === b.backColor &&
     a.width === b.width &&
-    a.height === b.height
+    a.height === b.height &&
+    sameAttributes(a.attributes, b.attributes)
   );
 }
 
@@ -450,6 +452,7 @@ export function cardObjectFromDef(
     backColor: look.backColor,
     sourceDeckId: deck.id,
     cardDefId: def.id,
+    ...(def.attributes ? { attributes: { ...def.attributes } } : {}),
   };
 }
 
@@ -470,6 +473,7 @@ export function cardDefFromObject(card: CardObject, keepFace = false, owner?: De
     backColor: card.backColor,
     ...(sameSize ? {} : { width: card.width, height: card.height }),
     ...(keepFace ? { faceUp: card.faceUp } : {}),
+    ...(card.attributes ? { attributes: { ...card.attributes } } : {}),
   };
 }
 

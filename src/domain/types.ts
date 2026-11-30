@@ -80,7 +80,12 @@ export interface CardDef {
    * holder's other cards (and comes out upright). Piles and definitions never store one.
    */
   rotation?: number;
+  /** Named values automations can test (`CardFilter`, If steps), e.g. `{ type: 'enemy', cost: '3' }`. Missing = none. */
+  attributes?: CardAttributes;
 }
+
+/** A card's attributes: name → value (text; numbers compare as numbers). */
+export type CardAttributes = Record<string, string>;
 
 export interface CardObject extends BaseObject {
   kind: 'card';
@@ -93,6 +98,8 @@ export interface CardObject extends BaseObject {
   /** Deck this card was last drawn from. */
   sourceDeckId?: ObjectId;
   cardDefId?: string;
+  /** Copied from its definition when it comes out; the owning definition's attributes win while it has one. */
+  attributes?: CardAttributes;
 }
 
 export type HolderLayout = 'stack' | 'spread';
@@ -343,6 +350,19 @@ interface ValueFrom {
   valueFrom?: ObjectId[];
 }
 
+/** `eq` =, `ne` ≠, `lt` <, `le` ≤, `gt` >, `ge` ≥. */
+export type CompareOp = 'eq' | 'ne' | 'lt' | 'le' | 'gt' | 'ge';
+
+/**
+ * Only cards whose attribute compares true with `value`: as numbers when both are numbers, otherwise as text
+ * (ignoring case). A card without the attribute has the empty text.
+ */
+export interface CardFilter {
+  attribute: string;
+  op: CompareOp;
+  value: string;
+}
+
 /** Moves objects (or cards out of holders/piles) onto one or more destination objects. */
 export interface MoveStep extends StepBase, ValueFrom {
   type: 'move';
@@ -359,6 +379,8 @@ export interface MoveStep extends StepBase, ValueFrom {
    */
   count?: number;
   orientation: StepOrientation;
+  /** Only cards matching it move: from holders / piles the first `count` matching ones; other pieces and bags are skipped. */
+  where?: CardFilter;
 }
 
 /** Sends cards back to their deck and gathers decks (like "Gather & reset"). */
@@ -387,6 +409,8 @@ export interface FlipStep extends StepBase, ValueFrom {
    * `count` loose cards. Missing means all of them.
    */
   count?: number;
+  /** Only cards matching it flip (each turned over where it lies in a holder / pile). */
+  where?: CardFilter;
 }
 
 export interface ShuffleStep extends StepBase {
@@ -451,8 +475,64 @@ export interface TimerStep extends StepBase {
   mode: TimerStepMode;
 }
 
+/**
+ * What an If step measures on its objects (`objectIds`): `value` = their values added up (`objectValue`; with `where`,
+ * holders / piles count their matching cards and a loose card counts 1 when it matches); `top` = how many of the
+ * holders / piles have a top card (matching `where`, a loose card counts as its own top card); `attribute` = the
+ * numeric `attribute` of those top cards added up.
+ */
+export type ConditionMeasure = 'value' | 'top' | 'attribute';
+
+/**
+ * Runs `thenSteps` when the measure of `objectIds` compares true (`op`) with the number (`value`, or the sum of
+ * `valueFrom`), otherwise `elseSteps`; both as they are when the If step is reached.
+ */
+export interface IfStep extends StepBase, ValueFrom {
+  type: 'if';
+  /** Missing means `value`. */
+  measure?: ConditionMeasure;
+  /** `attribute` measure: the attribute read from the top cards. */
+  attribute?: string;
+  where?: CardFilter;
+  op: CompareOp;
+  value: number;
+  thenSteps: ButtonStep[];
+  elseSteps: ButtonStep[];
+}
+
+/** Most times a Repeat step runs its steps. */
+export const MAX_REPEAT = 100;
+
+/** Runs `steps` `times` times (or the sum of `valueFrom` when the step is reached), at most `MAX_REPEAT`. */
+export interface RepeatStep extends StepBase, ValueFrom {
+  type: 'repeat';
+  times: number;
+  steps: ButtonStep[];
+}
+
+/** Shows `text` after the button ran (`{value}` = the sum of `valueFrom` when the step is reached). */
+export interface MessageStep extends StepBase, ValueFrom {
+  type: 'message';
+  text: string;
+  /** A toast that fades away, or a dialog closed with OK. */
+  show: 'toast' | 'dialog';
+}
+
 export type ButtonStep =
-  MoveStep | PickStep | RecallStep | RotateStep | FlipStep | ShuffleStep | SortStep | RollStep | CounterStep | CheckStep | TimerStep;
+  | MoveStep
+  | PickStep
+  | RecallStep
+  | RotateStep
+  | FlipStep
+  | ShuffleStep
+  | SortStep
+  | RollStep
+  | CounterStep
+  | CheckStep
+  | TimerStep
+  | IfStep
+  | RepeatStep
+  | MessageStep;
 export type StepType = ButtonStep['type'];
 
 /** An automation button: clicking it in Play mode runs its steps in order, as one undo step. */

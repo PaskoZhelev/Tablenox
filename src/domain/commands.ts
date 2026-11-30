@@ -1,4 +1,5 @@
 import { applyPermutation } from './random';
+import { allSteps, mapSteps } from './steps';
 import { followResizedSheets, withoutMarksOn } from './annotations';
 import { carryHolderPieces, isSpread, joinsHolder, settleHolderPieces, spreadReorder } from './holders';
 import {
@@ -526,11 +527,11 @@ function withRefsMoved(o: TabletopObject, from: string, to: string): TabletopObj
   }
   const refers = (s: ButtonStep) =>
     s.objectIds.includes(from) || ('targetIds' in s && s.targetIds.includes(from)) || ('valueFrom' in s && !!s.valueFrom?.includes(from));
-  if (o.kind !== 'button' || !o.steps.some(refers)) return o;
+  if (o.kind !== 'button' || !allSteps(o.steps).some(refers)) return o;
   const swap = (ids: string[]) => (ids.includes(from) ? [...new Set(ids.map((id) => (id === from ? to : id)))] : ids);
   return {
     ...o,
-    steps: o.steps.map((s) => {
+    steps: mapSteps(o.steps, (s) => {
       if (!refers(s)) return s;
       const moved = { ...s, objectIds: swap(s.objectIds) };
       if ('targetIds' in moved) moved.targetIds = swap(moved.targetIds);

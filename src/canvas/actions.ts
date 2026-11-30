@@ -15,7 +15,17 @@ import {
   sortByZ,
   tokenCount,
 } from '../domain/objects';
-import { applyPick, canPick, describeObjects, pickableCards, planButtonRun, STEP_LABELS, withPickCards } from '../domain/buttons';
+import {
+  applyPick,
+  canPick,
+  describeObjects,
+  pickableCards,
+  planButtonRun,
+  STEP_LABELS,
+  withPickCards,
+  type ButtonMessage,
+} from '../domain/buttons';
+import { findStep, replaceStep } from '../domain/steps';
 import { cardTextColor, standardDeck } from '../domain/cards';
 import {
   bagDrawCommand,
@@ -57,7 +67,7 @@ import type {
   Vec2,
 } from '../domain/types';
 import { currentTable, MULTI_BAR, useTableStore } from '../state/tableStore';
-import { pickDialog, pickManyDialog, promptDialog, toast, type PickableItem } from '../state/uiStore';
+import { alertDialog, pickDialog, pickManyDialog, promptDialog, toast, type PickableItem } from '../state/uiStore';
 import { screenToWorld } from '../domain/camera';
 import { secureRandomSource, seededSource } from '../domain/random';
 import { loadAssetImage } from '../objects/useAssetImage';
@@ -208,6 +218,7 @@ export async function runButton(id: string): Promise<void> {
     const run = planButtonRun(currentTable(), o, seededSource(seed), now, picks);
     if (run.done) {
       useTableStore.getState().dispatch(run.command);
+      await showMessages(o.label.trim() || 'Button', run.messages);
       return;
     }
     const { deck, key, step } = run.pick;
@@ -224,13 +235,19 @@ export async function runButton(id: string): Promise<void> {
   }
 }
 
+/** A button's messages after it ran: toasts at once, then the dialogs one after the other. */
+async function showMessages(title: string, messages: readonly ButtonMessage[]): Promise<void> {
+  for (const m of messages) if (m.show === 'toast') toast(m.text, 'info', 6000);
+  for (const m of messages) if (m.show === 'dialog') await alertDialog({ title, message: m.text });
+}
+
 /**
  * Sets up the cards a Pick step takes from one of its holders / piles (Edit mode): shows the holder's cards
  * with the current choice selected; confirming with nothing selected clears it.
  */
 export async function chooseStepCards(buttonId: string, stepId: string, holderId: string): Promise<void> {
   const button = find(buttonId);
-  const step = button?.kind === 'button' ? button.steps.find((st) => st.id === stepId) : undefined;
+  const step = button?.kind === 'button' ? findStep(button.steps, stepId) : undefined;
   const deck = find(holderId);
   if (step?.type !== 'pick' || deck?.kind !== 'deck') return;
   const cards = pickableCards(deck);
@@ -247,13 +264,13 @@ export async function chooseStepCards(buttonId: string, stepId: string, holderId
   if (!chosen) return;
   // Look the button up again: it may have changed while the dialog was open.
   const now = find(buttonId);
-  const current = now?.kind === 'button' ? now.steps.find((st) => st.id === stepId) : undefined;
+  const current = now?.kind === 'button' ? findStep(now.steps, stepId) : undefined;
   if (now?.kind !== 'button' || current?.type !== 'pick' || !current.objectIds.includes(holderId)) return;
   const next = withPickCards(current, holderId, chosen);
   useTableStore.getState().dispatch({
     type: 'UpdateObject',
     id: now.id,
-    patch: { steps: now.steps.map((st) => (st.id === stepId ? next : st)) },
+    patch: { steps: replaceStep(now.steps, next) },
   });
 }
 
@@ -265,7 +282,7 @@ export function pickOnTable(ids: string[], how: 'toggle' | 'add'): void {
   const { picking, dispatch, setPicking } = useTableStore.getState();
   if (!picking) return;
   const button = find(picking.buttonId);
-  const step = button?.kind === 'button' ? button.steps.find((st) => st.id === picking.stepId) : undefined;
+  const step = button?.kind === 'button' ? findStep(button.steps, picking.stepId) : undefined;
   if (!button || button.kind !== 'button' || !step) return setPicking(null);
   const objects = currentTable().objects;
   const usable = ids.filter((id) => {
@@ -286,7 +303,7 @@ export function pickOnTable(ids: string[], how: 'toggle' | 'add'): void {
   const next = applyPick(step, picking.field, usable, how);
   if (next !== step) {
     dispatch(
-      { type: 'UpdateObject', id: button.id, patch: { steps: button.steps.map((st) => (st.id === step.id ? next : st)) } },
+      { type: 'UpdateObject', id: button.id, patch: { steps: replaceStep(button.steps, next) } },
       { coalesceKey: `pick:${step.id}:${picking.field}` },
     );
   }

@@ -1,5 +1,16 @@
 import { z } from 'zod';
-import { HOLDER_SHAPES, MAX_TIMER_SECONDS, MAX_TOKEN_STACK, SCHEMA_VERSION, TOKEN_SHAPES, type Game, type TabletopObject } from './types';
+import { countSteps, MAX_STEPS } from './steps';
+import {
+  HOLDER_SHAPES,
+  MAX_REPEAT,
+  MAX_TIMER_SECONDS,
+  MAX_TOKEN_STACK,
+  SCHEMA_VERSION,
+  TOKEN_SHAPES,
+  type ButtonStep,
+  type Game,
+  type TabletopObject,
+} from './types';
 
 const finite = z.number().refine(Number.isFinite, 'Must be a finite number');
 const positive = finite.refine((n) => n > 0, 'Must be positive');
@@ -30,6 +41,8 @@ const base = {
   stackId: id.optional(),
 };
 
+const attributes = z.record(z.string().max(100), z.string().max(200)).optional();
+
 export const cardDefSchema = z.object({
   id,
   name: z.string().max(500),
@@ -42,62 +55,85 @@ export const cardDefSchema = z.object({
   height: positive.optional(),
   faceUp: z.boolean().optional(),
   rotation: z.number().min(0).lt(360).optional(),
+  attributes,
 });
 
 const objectIds = z.array(id).max(500);
 const valueFrom = objectIds.optional();
+const compareOp = z.enum(['eq', 'ne', 'lt', 'le', 'gt', 'ge']);
+const where = z.object({ attribute: z.string().max(100), op: compareOp, value: z.string().max(200) }).optional();
+const stepList = () => z.array(stepSchema).max(MAX_STEPS);
 
-export const stepSchema = z.discriminatedUnion('type', [
-  z.object({
-    id,
-    objectIds,
-    type: z.literal('move'),
-    targetIds: objectIds,
-    deckMode: z.enum(['top', 'bottom']),
-    count: z.number().int().positive().max(5000).optional(),
-    valueFrom,
-    orientation: z.enum(['keep', 'faceUp', 'faceDown']),
-  }),
-  z.object({
-    id,
-    objectIds,
-    type: z.literal('recall'),
-    rotation: z.enum(['reset', 'keep']).optional(),
-    orientation: z.enum(['keep', 'faceUp', 'faceDown']).optional(),
-    shuffle: z.boolean().optional(),
-  }),
-  z.object({ id, objectIds, type: z.literal('rotate'), mode: z.enum(['by', 'to']), degrees: finite }),
-  z.object({
-    id,
-    objectIds,
-    type: z.literal('flip'),
-    mode: z.enum(['toggle', 'faceUp', 'faceDown', 'random']),
-    count: z.number().int().positive().max(5000).optional(),
-    valueFrom,
-  }),
-  z.object({ id, objectIds, type: z.literal('shuffle') }),
-  z.object({ id, objectIds, type: z.literal('sort'), by: z.enum(['original', 'name', 'reverse']) }),
-  z.object({
-    id,
-    objectIds,
-    type: z.literal('pick'),
-    targetIds: objectIds,
-    orientation: z.enum(['keep', 'faceUp', 'faceDown']),
-    choose: z.enum(['edit', 'run']).optional(),
-    cards: z.record(id, z.array(id).max(5000)).optional(),
-  }),
-  z.object({
-    id,
-    objectIds,
-    type: z.literal('roll'),
-    mode: z.enum(['roll', 'set']).optional(),
-    value: z.number().int().min(1).max(1000).optional(),
-    valueFrom,
-  }),
-  z.object({ id, objectIds, type: z.literal('counter'), mode: z.enum(['add', 'subtract', 'set']), amount: finite, valueFrom }),
-  z.object({ id, objectIds, type: z.literal('check'), mode: z.enum(['toggle', 'check', 'uncheck']) }),
-  z.object({ id, objectIds, type: z.literal('timer'), mode: z.enum(['start', 'pause', 'toggle', 'reset', 'restart']) }),
-]);
+export const stepSchema: z.ZodType<ButtonStep> = z.lazy(() =>
+  z.discriminatedUnion('type', [
+    z.object({
+      id,
+      objectIds,
+      type: z.literal('move'),
+      targetIds: objectIds,
+      deckMode: z.enum(['top', 'bottom']),
+      count: z.number().int().positive().max(5000).optional(),
+      valueFrom,
+      orientation: z.enum(['keep', 'faceUp', 'faceDown']),
+      where,
+    }),
+    z.object({
+      id,
+      objectIds,
+      type: z.literal('recall'),
+      rotation: z.enum(['reset', 'keep']).optional(),
+      orientation: z.enum(['keep', 'faceUp', 'faceDown']).optional(),
+      shuffle: z.boolean().optional(),
+    }),
+    z.object({ id, objectIds, type: z.literal('rotate'), mode: z.enum(['by', 'to']), degrees: finite }),
+    z.object({
+      id,
+      objectIds,
+      type: z.literal('flip'),
+      mode: z.enum(['toggle', 'faceUp', 'faceDown', 'random']),
+      count: z.number().int().positive().max(5000).optional(),
+      valueFrom,
+      where,
+    }),
+    z.object({ id, objectIds, type: z.literal('shuffle') }),
+    z.object({ id, objectIds, type: z.literal('sort'), by: z.enum(['original', 'name', 'reverse']) }),
+    z.object({
+      id,
+      objectIds,
+      type: z.literal('pick'),
+      targetIds: objectIds,
+      orientation: z.enum(['keep', 'faceUp', 'faceDown']),
+      choose: z.enum(['edit', 'run']).optional(),
+      cards: z.record(id, z.array(id).max(5000)).optional(),
+    }),
+    z.object({
+      id,
+      objectIds,
+      type: z.literal('roll'),
+      mode: z.enum(['roll', 'set']).optional(),
+      value: z.number().int().min(1).max(1000).optional(),
+      valueFrom,
+    }),
+    z.object({ id, objectIds, type: z.literal('counter'), mode: z.enum(['add', 'subtract', 'set']), amount: finite, valueFrom }),
+    z.object({ id, objectIds, type: z.literal('check'), mode: z.enum(['toggle', 'check', 'uncheck']) }),
+    z.object({ id, objectIds, type: z.literal('timer'), mode: z.enum(['start', 'pause', 'toggle', 'reset', 'restart']) }),
+    z.object({
+      id,
+      objectIds,
+      type: z.literal('if'),
+      measure: z.enum(['value', 'top', 'attribute']).optional(),
+      attribute: z.string().max(100).optional(),
+      where,
+      op: compareOp,
+      value: finite,
+      valueFrom,
+      thenSteps: stepList(),
+      elseSteps: stepList(),
+    }),
+    z.object({ id, objectIds, type: z.literal('repeat'), times: z.number().int().min(0).max(MAX_REPEAT), valueFrom, steps: stepList() }),
+    z.object({ id, objectIds, type: z.literal('message'), text: z.string().max(2000), show: z.enum(['toast', 'dialog']), valueFrom }),
+  ]),
+);
 
 const imageSchema = z.object({ ...base, kind: z.literal('image'), assetId: assetRef });
 
@@ -112,6 +148,7 @@ const cardSchema = z.object({
   backColor: color,
   sourceDeckId: id.optional(),
   cardDefId: id.optional(),
+  attributes,
 });
 
 const deckSchema = z.object({
@@ -246,7 +283,10 @@ export const objectSchema = z.discriminatedUnion('kind', [
     color,
     textColor: color,
     fontSize: positive.optional(),
-    steps: z.array(stepSchema).max(100),
+    steps: z
+      .array(stepSchema)
+      .max(MAX_STEPS)
+      .refine((s) => countSteps(s) <= MAX_STEPS, `At most ${MAX_STEPS} steps, counting the ones inside blocks`),
   }),
 ]);
 

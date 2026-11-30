@@ -18,7 +18,22 @@ import {
   type ValueStep,
 } from '../domain/buttons';
 import { displayName, kindLabel } from '../domain/objects';
-import type { ButtonObject, ButtonStep, MoveStep, ObjectId, PickStep, StepType, TabletopObject } from '../domain/types';
+import { COMPARE_OPS } from '../domain/cardFilter';
+import { branchWord, childLists, countSteps, findStep, isBlock, MAX_DEPTH, stepPath, withChildLists } from '../domain/steps';
+import {
+  MAX_REPEAT,
+  type ButtonObject,
+  type ButtonStep,
+  type CardFilter,
+  type CompareOp,
+  type ConditionMeasure,
+  type MoveStep,
+  type ObjectId,
+  type PickStep,
+  type StepType,
+  type TableState,
+  type TabletopObject,
+} from '../domain/types';
 import { useTableStore } from '../state/tableStore';
 
 type Update = (patch: ObjectPatch, coalesceKey?: string) => void;
@@ -35,6 +50,9 @@ const STEP_ICONS: Record<StepType, IconName> = {
   counter: 'counter',
   check: 'checkbox',
   timer: 'timer',
+  message: 'alert',
+  if: 'sliders',
+  repeat: 'redo',
 };
 
 const STEP_HINTS: Record<StepType, string> = {
@@ -51,6 +69,11 @@ const STEP_HINTS: Record<StepType, string> = {
   check: 'Checks, unchecks or toggles checkboxes. A board or holder stands for every checkbox lying on it (e.g. to clear a sheet).',
   timer:
     'Starts, pauses, resets or restarts timers (e.g. start a turn timer when the turn begins). Start also begins a new countdown when one ran out.',
+  message:
+    'Shows a text after the button ran, e.g. what an automated opponent did. {value} in the text becomes the value of the objects picked below, as it is when this step is reached.',
+  if: 'Checks something on the table when the step is reached (after the steps above it) and runs the steps under Then when it holds, otherwise the ones under Else. Either list can hold any number of steps; the steps after the If run in both cases.',
+  repeat:
+    'Runs the steps under it several times, e.g. deal one card to each player 3 times, or as many times as a die shows. Each round sees what the round before did.',
 };
 
 const objectLabel = (o: TabletopObject) => (o.name.trim() ? `${o.name} (${kindLabel(o)})` : kindLabel(o));
@@ -300,7 +323,15 @@ function StepFields({
   const pick = { buttonId, stepId: step.id };
   const picker = (
     <ObjectPicker
-      label={step.type === 'move' ? 'What to move' : step.type === 'pick' ? 'Holders to pick from' : 'Objects'}
+      label={
+        step.type === 'move'
+          ? 'What to move'
+          : step.type === 'pick'
+            ? 'Holders to pick from'
+            : step.type === 'if'
+              ? 'Objects to check'
+              : 'Objects'
+      }
       source={step.type === 'move' || step.type === 'pick'}
       ids={step.objectIds}
       allObjects={objects}
@@ -348,6 +379,7 @@ function StepFields({
             ]}
             onChange={(orientation) => onChange({ ...step, orientation })}
           />
+          <CardFilterFields where={step.where} onChange={(where) => onChange({ ...step, where })} />
         </>
       );
     case 'pick':
@@ -424,6 +456,7 @@ function StepFields({
             With a number, only the first cards flip: the top ones of each holder or pile (turned over where they lie) and the first loose
             cards in the list.
           </p>
+          <CardFilterFields where={step.where} onChange={(where) => onChange({ ...step, where })} />
         </>
       );
     case 'sort':
@@ -565,7 +598,419 @@ function StepFields({
       );
     case 'shuffle':
       return picker;
+    case 'if': {
+      const measure = step.measure ?? 'value';
+      return (
+        <>
+          <SelectField
+            label="Check"
+            value={measure}
+            options={[
+              { value: 'value', label: 'The value of objects (dice, counters, number of cards…)' },
+              { value: 'top', label: 'The top card of holders / piles' },
+              { value: 'attribute', label: 'A number on the top card (an attribute)' },
+            ]}
+            onChange={(next) => {
+              const { measure: _m, attribute: _a, ...rest } = step;
+              onChange({
+                ...rest,
+                ...(next === 'value' ? {} : { measure: next }),
+                ...(next === 'attribute' ? { attribute: step.attribute ?? '' } : {}),
+              });
+            }}
+          />
+          {picker}
+          {measure === 'attribute' ? (
+            <TextField
+              label="Attribute name"
+              value={step.attribute ?? ''}
+              placeholder="e.g. cost"
+              onCommit={(attribute) => onChange({ ...step, attribute })}
+            />
+          ) : (
+            <CardFilterFields where={step.where} onChange={(where) => onChange(withWhere(step, where))} />
+          )}
+          <SelectField
+            label="Comparison"
+            value={step.op}
+            options={COMPARE_OPS.map((op) => ({ value: op, label: COMPARE_LABELS[op] }))}
+            onChange={(op) => onChange({ ...step, op })}
+          />
+          <ValueSource step={step} objects={objects} pick={pick} onChange={onChange}>
+            <NumberField label="Compare with" value={step.value} onCommit={(value) => onChange({ ...step, value: value ?? 0 })} />
+          </ValueSource>
+          <p className="hint">{IF_HINTS[measure]}</p>
+        </>
+      );
+    }
+    case 'repeat':
+      return (
+        <>
+          <ValueSource step={step} objects={objects} pick={pick} onChange={onChange}>
+            <NumberField
+              label="Times"
+              value={step.times}
+              min={0}
+              max={MAX_REPEAT}
+              onCommit={(times) => onChange({ ...step, times: Math.min(MAX_REPEAT, Math.max(0, Math.round(times ?? 0))) })}
+            />
+          </ValueSource>
+          <p className="hint">At most {MAX_REPEAT} times. A number from the table is rounded; 0 or less runs the steps no times.</p>
+        </>
+      );
+    case 'message':
+      return (
+        <>
+          <TextField
+            label="Text"
+            multiline
+            maxLength={2000}
+            value={step.text}
+            placeholder="e.g. The enemy attacks for {value}"
+            onCommit={(text) => onChange({ ...step, text })}
+          />
+          <SelectField
+            label="Show it as"
+            value={step.show}
+            options={[
+              { value: 'toast', label: 'A note that fades away' },
+              { value: 'dialog', label: 'A dialog closed with OK' },
+            ]}
+            onChange={(show) => onChange({ ...step, show })}
+          />
+          <ObjectPicker
+            label="{value} in the text is the value of"
+            field="value"
+            ids={step.valueFrom ?? []}
+            allObjects={objects}
+            pick={pick}
+            onChange={(ids) => onChange(ids.length ? { ...step, valueFrom: ids } : withoutValueFrom(step))}
+          />
+        </>
+      );
   }
+}
+
+const COMPARE_LABELS: Record<CompareOp, string> = {
+  eq: 'Equal to (=)',
+  ne: 'Not equal to (≠)',
+  lt: 'Less than (<)',
+  le: 'At most (≤)',
+  gt: 'More than (>)',
+  ge: 'At least (≥)',
+};
+
+const IF_HINTS: Record<ConditionMeasure, string> = {
+  value:
+    'Adds up the values of the objects: a die’s face, a counter’s value, the cards in a holder or pile, the pieces in a bag, the tokens in a stack, 1 for a checked box. With a filter, holders and piles count only their matching cards (and a picked card counts 1 when it matches).',
+  top: 'Counts the picked holders and piles whose top card matches the filter (without a filter: that have a top card). A picked loose card counts when it matches.',
+  attribute:
+    'Adds up the attribute of the top card of each picked holder or pile (and of picked loose cards). A card without it, or with a word instead of a number, counts 0.',
+};
+
+/** `step` with the card filter set, or without one. */
+function withWhere<T extends { where?: CardFilter }>(step: T, where: CardFilter | undefined): T {
+  const { where: _w, ...rest } = step;
+  return (where ? { ...rest, where } : rest) as T;
+}
+
+/** "Only cards with a matching attribute": the attribute, the test and the value. */
+function CardFilterFields({ where, onChange }: { where?: CardFilter; onChange: (where: CardFilter | undefined) => void }) {
+  return (
+    <>
+      <CheckboxField
+        label="Only cards with a matching attribute"
+        checked={!!where}
+        onChange={(on) => onChange(on ? { attribute: '', op: 'eq', value: '' } : undefined)}
+      />
+      {where && (
+        <div className="filter-fields">
+          <TextField
+            label="Attribute"
+            value={where.attribute}
+            placeholder="e.g. type"
+            onCommit={(attribute) => onChange({ ...where, attribute })}
+          />
+          <SelectField
+            label="Attribute test"
+            value={where.op}
+            options={COMPARE_OPS.map((op) => ({ value: op, label: COMPARE_LABELS[op] }))}
+            onChange={(op) => onChange({ ...where, op })}
+          />
+          <TextField label="Value" value={where.value} placeholder="e.g. enemy" onCommit={(value) => onChange({ ...where, value })} />
+          <p className="hint">
+            Give cards attributes in their holder’s card list (e.g. type=enemy, cost=3). Numbers compare as numbers; words ignore upper and
+            lower case.
+          </p>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** Step types that can be added in a list inside `depth` blocks (blocks only while there is room to nest). */
+const stepTypesAt = (depth: number) => STEP_TYPES.filter((t) => depth < MAX_DEPTH || (t !== 'if' && t !== 'repeat'));
+
+/** How many levels of blocks a step holds, itself included (0 for a plain step). */
+function blockLevels(step: ButtonStep): number {
+  return isBlock(step) ? 1 + Math.max(0, ...childLists(step).flatMap((list) => list.map(blockLevels))) : 0;
+}
+
+interface StepCtx {
+  buttonId: ObjectId;
+  present: TableState;
+  open: string | null;
+  setOpen: (id: string | null) => void;
+  /** The button holds `MAX_STEPS` steps. */
+  full: boolean;
+}
+
+/** "+ Add a step here…" for a list inside a block. */
+function AddStepSelect({
+  depth,
+  disabled,
+  label,
+  onAdd,
+}: {
+  depth: number;
+  disabled: boolean;
+  label: string;
+  onAdd: (s: ButtonStep) => void;
+}) {
+  return (
+    <select
+      className="step-add-select"
+      aria-label={label}
+      value=""
+      disabled={disabled}
+      onChange={(e) => {
+        const type = e.target.value as StepType | '';
+        if (type) onAdd(createStep(type));
+      }}
+    >
+      <option value="">+ Add a step here…</option>
+      {stepTypesAt(depth).map((t) => (
+        <option key={t} value={t}>
+          {STEP_LABELS[t]}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/**
+ * One list of steps (the button's, or one inside a block). `depth` = blocks around it; `prefix` names the place of
+ * its steps ("2 then "); `onMoveOut` takes a step out of the block this list belongs to.
+ */
+function StepList({
+  steps,
+  onChange,
+  depth,
+  prefix,
+  ctx,
+  label,
+  onMoveOut,
+}: {
+  steps: ButtonStep[];
+  onChange: (next: ButtonStep[]) => void;
+  depth: number;
+  prefix: string;
+  ctx: StepCtx;
+  label: string;
+  onMoveOut?: (step: ButtonStep) => void;
+}) {
+  const move = (index: number, delta: -1 | 1) => {
+    const to = index + delta;
+    if (to < 0 || to >= steps.length) return;
+    const next = [...steps];
+    [next[index], next[to]] = [next[to], next[index]];
+    onChange(next);
+  };
+  return (
+    <ol className="step-list" aria-label={label}>
+      {steps.map((step, i) => {
+        const above = steps[i - 1];
+        const canMoveIn = !!above && isBlock(above) && depth + 1 + blockLevels(step) <= MAX_DEPTH;
+        return (
+          <StepItem
+            key={step.id}
+            step={step}
+            index={i}
+            count={steps.length}
+            path={`${prefix}${i + 1}`}
+            depth={depth}
+            ctx={ctx}
+            onChange={(next) => onChange(steps.map((s) => (s.id === next.id ? next : s)))}
+            onMove={(delta) => move(i, delta)}
+            onDelete={() => onChange(steps.filter((s) => s.id !== step.id))}
+            onMoveIn={
+              canMoveIn
+                ? () => {
+                    const lists = childLists(above);
+                    const block = withChildLists(above, [[...lists[0], step], ...lists.slice(1)]);
+                    onChange(steps.flatMap((s, j) => (j === i ? [] : j === i - 1 ? [block] : [s])));
+                  }
+                : undefined
+            }
+            onMoveOut={onMoveOut ? () => onMoveOut(step) : undefined}
+            onLift={(child) => {
+              // A step taken out of this block goes right after it.
+              const lists = childLists(step).map((list) => list.filter((s) => s.id !== child.id));
+              onChange(steps.flatMap((s) => (s.id === step.id ? [withChildLists(step, lists), child] : [s])));
+            }}
+          />
+        );
+      })}
+    </ol>
+  );
+}
+
+function StepItem({
+  step,
+  index,
+  count,
+  path,
+  depth,
+  ctx,
+  onChange,
+  onMove,
+  onDelete,
+  onMoveIn,
+  onMoveOut,
+  onLift,
+}: {
+  step: ButtonStep;
+  index: number;
+  count: number;
+  path: string;
+  depth: number;
+  ctx: StepCtx;
+  onChange: (next: ButtonStep) => void;
+  onMove: (delta: -1 | 1) => void;
+  onDelete: () => void;
+  onMoveIn?: () => void;
+  onMoveOut?: () => void;
+  onLift: (child: ButtonStep) => void;
+}) {
+  const expanded = ctx.open === step.id;
+  const lists = childLists(step);
+  return (
+    <li className={`step-item ${expanded ? 'is-open' : ''} ${lists.length ? 'is-block' : ''}`}>
+      <div className="step-head">
+        <span className="card-def-index">{index + 1}</span>
+        <Icon name={STEP_ICONS[step.type]} size={14} />
+        <button
+          type="button"
+          className="step-summary"
+          aria-expanded={expanded}
+          title="Edit this step"
+          onClick={() => ctx.setOpen(expanded ? null : step.id)}
+        >
+          {describeStep(ctx.present, step)}
+        </button>
+        {onMoveOut && (
+          <button
+            type="button"
+            className="btn btn-small btn-icon"
+            aria-label={`Move step ${path} out of its block`}
+            title="Move out of the block (it goes right after it)"
+            onClick={onMoveOut}
+          >
+            <Icon name="chevronLeft" size={14} />
+          </button>
+        )}
+        {onMoveIn && (
+          <button
+            type="button"
+            className="btn btn-small btn-icon"
+            aria-label={`Move step ${path} into the block above`}
+            title="Move into the block above (at its end)"
+            onClick={onMoveIn}
+          >
+            <Icon name="chevronRight" size={14} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn btn-small btn-icon"
+          aria-label={`Move step ${path} up`}
+          disabled={index === 0}
+          onClick={() => onMove(-1)}
+        >
+          <Icon name="front" size={14} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-small btn-icon"
+          aria-label={`Move step ${path} down`}
+          disabled={index === count - 1}
+          onClick={() => onMove(1)}
+        >
+          <Icon name="backward" size={14} />
+        </button>
+        <button
+          type="button"
+          className="btn btn-small btn-icon"
+          aria-label={`Delete step ${path}`}
+          title={lists.length ? 'Delete this step and the steps inside it' : 'Delete this step'}
+          onClick={() => {
+            onDelete();
+            if (expanded) ctx.setOpen(null);
+          }}
+        >
+          <Icon name="trash" size={14} />
+        </button>
+      </div>
+      {expanded && (
+        <div className="step-body">
+          <p className="hint">{STEP_HINTS[step.type]}</p>
+          <StepFields step={step} buttonId={ctx.buttonId} objects={ctx.present.objects} onChange={onChange} />
+        </div>
+      )}
+      {lists.length > 0 && (
+        <div className="step-block">
+          {lists.map((list, k) => {
+            const word = branchWord(step, k);
+            const heading = step.type === 'if' ? (k === 0 ? 'Then' : 'Else') : 'Each time';
+            const setList = (next: ButtonStep[]) =>
+              onChange(
+                withChildLists(
+                  step,
+                  lists.map((l, j) => (j === k ? next : l)),
+                ),
+              );
+            return (
+              <div key={word} className="step-branch" role="group" aria-label={`${heading} (step ${path})`}>
+                <div className="step-branch-head">{heading}</div>
+                {list.length > 0 ? (
+                  <StepList
+                    steps={list}
+                    onChange={setList}
+                    depth={depth + 1}
+                    prefix={`${path} ${word} `}
+                    ctx={ctx}
+                    label={`${heading} steps of step ${path}`}
+                    onMoveOut={onLift}
+                  />
+                ) : (
+                  <p className="hint step-branch-empty">No steps yet.</p>
+                )}
+                <AddStepSelect
+                  depth={depth + 1}
+                  disabled={ctx.full}
+                  label={`Add a step to ${heading} (step ${path})`}
+                  onAdd={(s) => {
+                    setList([...list, s]);
+                    ctx.setOpen(s.id);
+                  }}
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </li>
+  );
 }
 
 function StepsEditor({ o, update }: { o: ButtonObject; update: Update }) {
@@ -585,77 +1030,15 @@ function StepsEditor({ o, update }: { o: ButtonObject; update: Update }) {
   );
   const steps = o.steps;
   const setSteps = (next: ButtonStep[]) => update({ steps: next });
-  const replace = (next: ButtonStep) => setSteps(steps.map((s) => (s.id === next.id ? next : s)));
-  const moveStep = (index: number, delta: -1 | 1) => {
-    const to = index + delta;
-    if (to < 0 || to >= steps.length) return;
-    const next = [...steps];
-    [next[index], next[to]] = [next[to], next[index]];
-    setSteps(next);
-  };
+  const total = countSteps(steps);
+  const ctx: StepCtx = { buttonId: o.id, present, open, setOpen, full: total >= MAX_STEPS };
   return (
     <section className="inspector-section">
       <h3>Steps</h3>
       {steps.length === 0 ? (
         <p className="hint">No steps yet. Add one below.</p>
       ) : (
-        <ol className="step-list" aria-label="Button steps">
-          {steps.map((step, i) => {
-            const expanded = open === step.id;
-            return (
-              <li key={step.id} className={`step-item ${expanded ? 'is-open' : ''}`}>
-                <div className="step-head">
-                  <span className="card-def-index">{i + 1}</span>
-                  <Icon name={STEP_ICONS[step.type]} size={14} />
-                  <button
-                    type="button"
-                    className="step-summary"
-                    aria-expanded={expanded}
-                    title="Edit this step"
-                    onClick={() => setOpen(expanded ? null : step.id)}
-                  >
-                    {describeStep(present, step)}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-small btn-icon"
-                    aria-label={`Move step ${i + 1} up`}
-                    disabled={i === 0}
-                    onClick={() => moveStep(i, -1)}
-                  >
-                    <Icon name="front" size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-small btn-icon"
-                    aria-label={`Move step ${i + 1} down`}
-                    disabled={i === steps.length - 1}
-                    onClick={() => moveStep(i, 1)}
-                  >
-                    <Icon name="backward" size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-small btn-icon"
-                    aria-label={`Delete step ${i + 1}`}
-                    onClick={() => {
-                      setSteps(steps.filter((s) => s.id !== step.id));
-                      if (expanded) setOpen(null);
-                    }}
-                  >
-                    <Icon name="trash" size={14} />
-                  </button>
-                </div>
-                {expanded && (
-                  <div className="step-body">
-                    <p className="hint">{STEP_HINTS[step.type]}</p>
-                    <StepFields step={step} buttonId={o.id} objects={present.objects} onChange={replace} />
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+        <StepList steps={steps} onChange={setSteps} depth={0} prefix="" ctx={ctx} label="Button steps" />
       )}
       <h3>Add a step</h3>
       <div className="step-type-grid" role="group" aria-label="Add a step">
@@ -665,7 +1048,7 @@ function StepsEditor({ o, update }: { o: ButtonObject; update: Update }) {
             type="button"
             className="step-type-btn"
             title={STEP_HINTS[t]}
-            disabled={steps.length >= MAX_STEPS}
+            disabled={ctx.full}
             onClick={() => {
               const step = createStep(t);
               setSteps([...steps, step]);
@@ -677,19 +1060,23 @@ function StepsEditor({ o, update }: { o: ButtonObject; update: Update }) {
           </button>
         ))}
       </div>
+      {ctx.full && <p className="hint">A button holds at most {MAX_STEPS} steps, counting the ones inside If and Repeat blocks.</p>}
       <div className="button-row">
         <button type="button" className="btn btn-small" disabled={steps.length === 0} onClick={() => runButton(o.id)}>
           <Icon name="play" size={14} /> Run (test)
         </button>
       </div>
-      <p className="hint">Clicking the button in Play mode runs the steps from top to bottom, as a single undo step.</p>
+      <p className="hint">
+        Clicking the button in Play mode runs the steps from top to bottom, as a single undo step. If and Repeat blocks hold any number of
+        steps (up to {MAX_STEPS} in the whole button, {MAX_DEPTH} blocks inside each other); the steps after a block run once it is done.
+        Use ‹ and › to move a step out of a block or into the block above it.
+      </p>
     </section>
   );
 }
-
 /** Inspector fields of an automation button; its steps are edited in the automations panel. */
 export function ButtonFields({ o, update }: { o: ButtonObject; update: Update }) {
-  const n = o.steps.length;
+  const n = countSteps(o.steps);
   return (
     <>
       <section className="inspector-section">
@@ -767,15 +1154,15 @@ export function AutomationPanel() {
 export function PickBanner() {
   const picking = useTableStore((s) => s.picking);
   const button = useTableStore((s) => s.history.present.objects.find((o) => o.id === s.picking?.buttonId));
-  const index = button?.kind === 'button' ? button.steps.findIndex((st) => st.id === picking?.stepId) : -1;
-  const missing = !!picking && index < 0;
+  const steps = button?.kind === 'button' ? button.steps : [];
+  const step = picking ? findStep(steps, picking.stepId) : undefined;
+  const missing = !!picking && !step;
   useEffect(() => {
     // The step or button went away (undo, delete): leave pick mode.
     if (missing) useTableStore.getState().setPicking(null);
   }, [missing]);
-  if (!picking || button?.kind !== 'button' || index < 0) return null;
-  const step = button.steps[index];
-  const what = `step ${index + 1} (${STEP_LABELS[step.type]}) of "${button.label || button.name}"`;
+  if (!picking || button?.kind !== 'button' || !step) return null;
+  const what = `step ${stepPath(steps, step.id)} (${STEP_LABELS[step.type]}) of "${button.label || button.name}"`;
   return (
     <div className="pick-banner" role="status" data-testid="pick-banner">
       <Icon name="select" size={16} />

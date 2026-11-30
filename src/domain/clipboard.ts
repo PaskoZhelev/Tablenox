@@ -1,6 +1,7 @@
 import { objectBounds, unionRects } from './geometry';
 import { newId } from './ids';
 import { sortByZ } from './objects';
+import { childLists, withChildLists } from './steps';
 import type { BagItem, ButtonStep, CardDef, ObjectId, TableState, TabletopObject, Vec2 } from './types';
 
 export const CLIPBOARD_VERSION = 1;
@@ -115,7 +116,7 @@ function pasteStep(
 ): ButtonStep {
   const s = { ...structuredClone(step), id: newId(), objectIds: refs(step.objectIds) };
   if (s.type === 'move' || s.type === 'pick') s.targetIds = refs(s.targetIds);
-  if ((s.type === 'move' || s.type === 'flip' || s.type === 'roll' || s.type === 'counter') && s.valueFrom) s.valueFrom = refs(s.valueFrom);
+  if ('valueFrom' in s && s.valueFrom) s.valueFrom = refs(s.valueFrom);
   if (s.type === 'pick' && s.cards) {
     const cards: Record<ObjectId, string[]> = {};
     for (const [holder, list] of Object.entries(s.cards)) {
@@ -124,7 +125,10 @@ function pasteStep(
     }
     s.cards = cards;
   }
-  return s;
+  return withChildLists(
+    s,
+    childLists(s).map((list) => list.map((child) => pasteStep(child, ref, refs, cardIds))),
+  );
 }
 
 const round = (v: number) => Math.round(v * 100) / 100;

@@ -191,9 +191,11 @@ function DialogBody({ dialog }: { dialog: Exclude<DialogRequest, PickRequest> })
           </label>
         )}
         <div className="modal-actions">
-          <button type="button" className="btn" onClick={cancel}>
-            Cancel
-          </button>
+          {!(dialog.kind === 'confirm' && dialog.alert) && (
+            <button type="button" className="btn" onClick={cancel}>
+              Cancel
+            </button>
+          )}
           <button
             ref={confirmRef}
             type="submit"
@@ -227,6 +229,18 @@ export function DialogHost() {
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast-${t.tone}`}>
             <span>{t.message}</span>
+            {t.action && (
+              <button
+                type="button"
+                className="btn btn-small"
+                onClick={() => {
+                  dismissToast(t.id);
+                  t.action?.run();
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
             <button className="icon-btn small" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
               ×
             </button>

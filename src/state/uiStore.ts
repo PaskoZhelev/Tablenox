@@ -6,6 +6,8 @@ export interface ConfirmRequest {
   message?: string;
   confirmLabel?: string;
   danger?: boolean;
+  /** Only an OK button (a message to acknowledge, nothing to decline). */
+  alert?: boolean;
   resolve: (ok: boolean) => void;
 }
 
@@ -61,6 +63,13 @@ export interface Toast {
   id: number;
   tone: 'info' | 'error' | 'success';
   message: string;
+  /** A button in the toast (e.g. "Reload"); clicking it also closes the toast. */
+  action?: ToastAction;
+}
+
+export interface ToastAction {
+  label: string;
+  run: () => void;
 }
 
 interface UiState {
@@ -85,6 +94,11 @@ export function confirmDialog(opts: Omit<ConfirmRequest, 'kind' | 'resolve'>): P
       },
     });
   });
+}
+
+/** Shows a message with only an OK button; resolves when it is closed. */
+export function alertDialog(opts: { title: string; message: string }): Promise<void> {
+  return confirmDialog({ ...opts, alert: true, confirmLabel: 'OK' }).then(() => undefined);
 }
 
 export function promptDialog(opts: Omit<PromptRequest, 'kind' | 'resolve'>): Promise<string | null> {
@@ -124,10 +138,16 @@ export function pickManyDialog(opts: Omit<PickRequest, 'kind' | 'resolve'>): Pro
   });
 }
 
-export function toast(message: string, tone: Toast['tone'] = 'info', durationMs = tone === 'error' ? 7000 : 3500): void {
+/** Shows a toast for `durationMs` (`Infinity`: until it is closed), with an optional action button. */
+export function toast(
+  message: string,
+  tone: Toast['tone'] = 'info',
+  durationMs = tone === 'error' ? 7000 : 3500,
+  action?: ToastAction,
+): void {
   const id = ++toastSeq;
-  useUiStore.setState((s) => ({ toasts: [...s.toasts, { id, tone, message }] }));
-  setTimeout(() => dismissToast(id), durationMs);
+  useUiStore.setState((s) => ({ toasts: [...s.toasts, { id, tone, message, ...(action ? { action } : {}) }] }));
+  if (Number.isFinite(durationMs)) setTimeout(() => dismissToast(id), durationMs);
 }
 
 export function dismissToast(id: number): void {

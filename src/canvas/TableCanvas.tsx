@@ -50,6 +50,7 @@ import { LIFTED_ATTR, notifyStageLeaving, registerStage } from './stageRegistry'
 import { applyCamera, isCameraMoving, releaseCamera, settleCamera } from './cameraMotion';
 import { pickOnTable } from './actions';
 import { pickedIds } from '../domain/buttons';
+import { findStep } from '../domain/steps';
 import { allowTaps, LONG_PRESS_MS, LONG_PRESS_SLOP, suppressTaps, tapsSuppressed, TOUCH_DRAG_DISTANCE } from './touch';
 
 type Gesture =
@@ -183,7 +184,7 @@ export function TableCanvas() {
   const pickedSet = useMemo(() => {
     if (!picking) return EMPTY_SET;
     const button = objects.find((o) => o.id === picking.buttonId);
-    const step = button?.kind === 'button' ? button.steps.find((st) => st.id === picking.stepId) : undefined;
+    const step = button?.kind === 'button' ? findStep(button.steps, picking.stepId) : undefined;
     return step ? new Set(pickedIds(step, picking.field)) : EMPTY_SET;
   }, [objects, picking]);
 

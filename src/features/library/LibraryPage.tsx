@@ -16,7 +16,8 @@ import {
   type ImportedGame,
 } from '../../import-export/archive';
 import { downloadExport } from '../../import-export/exportDialog';
-import { db } from '../../persistence/db';
+import { db, updateGameFields } from '../../persistence/db';
+import { installApp, useCanInstall } from '../../app/installPrompt';
 import { describeStorageError, repo } from '../../persistence/repository';
 import { confirmDialog, errorMessage, promptDialog, toast } from '../../state/uiStore';
 import { createSampleGame } from './sampleGame';
@@ -164,7 +165,7 @@ function GameCard({ g }: { g: Game }) {
               onClick={() =>
                 run(async () => {
                   const title = await promptDialog({ title: 'Rename game', label: 'Title', defaultValue: g.title, confirmLabel: 'Rename' });
-                  if (title) await db.games.update(g.id, { title, updatedAt: new Date().toISOString() });
+                  if (title) await updateGameFields(db.games, g.id, { title, updatedAt: new Date().toISOString() });
                 })
               }
             >
@@ -213,6 +214,7 @@ export function LibraryPage() {
   const games = useLiveQuery(() => db.games.orderBy('updatedAt').reverse().toArray(), []);
   const [busy, setBusy] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const canInstall = useCanInstall();
   const [dismissed, setDismissed] = useState(readDismissed);
   const [pinned, setPinned] = useState(false);
   const [prefs, setPrefs] = useState<LibraryPrefs>(readLibraryPrefs);
@@ -332,6 +334,20 @@ export function LibraryPage() {
           >
             Add sample game
           </button>
+          {canInstall && (
+            <button
+              type="button"
+              className="btn"
+              title="Install Tablenox as an app: its own window, and it opens without an internet connection"
+              onClick={() =>
+                void installApp().then((ok) => {
+                  if (ok) toast('Tablenox is installed.', 'success');
+                })
+              }
+            >
+              <Icon name="download" size={16} /> Install app
+            </button>
+          )}
         </div>
       </header>
 

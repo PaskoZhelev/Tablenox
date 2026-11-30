@@ -1,4 +1,4 @@
-import Dexie, { type EntityTable } from 'dexie';
+import Dexie, { type EntityTable, type Table } from 'dexie';
 import type { Game, StoredAsset } from '../domain/types';
 
 export interface SettingRecord {
@@ -24,3 +24,13 @@ export class TablenoxDB extends Dexie {
 }
 
 export const db = new TablenoxDB();
+
+type GameFields = Pick<Game, 'id' | 'title' | 'updatedAt' | 'lastPlayedAt'>;
+
+/**
+ * Sets a stored game's top-level fields without rewriting the whole record. Goes through a narrower table type:
+ * Dexie's `update` typing expands every key path and can't handle the recursive automation steps.
+ */
+export function updateGameFields(games: EntityTable<Game, 'id'>, id: string, patch: Partial<Omit<GameFields, 'id'>>): Promise<number> {
+  return (games as unknown as Table<GameFields, string>).update(id, patch);
+}

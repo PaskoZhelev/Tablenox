@@ -1,9 +1,9 @@
-﻿import { newId, nowIso } from '../domain/ids';
+import { newId, nowIso } from '../domain/ids';
 import { collectAssetIds } from '../domain/objects';
 import { parseGame } from '../domain/schema';
 import type { Game, StoredAsset } from '../domain/types';
 import { sha256Hex, validateImageFile } from './assetValidation';
-import { db, type TablenoxDB } from './db';
+import { db, updateGameFields, type TablenoxDB } from './db';
 import { downscaleImage, type ImageResizer } from './imageResize';
 
 export class StorageError extends Error {
@@ -82,7 +82,7 @@ export function createRepository(database: TablenoxDB = db, options: RepositoryO
 
   /** Records that a game was opened in Play mode (doesn't count as a change to the game). */
   async function markPlayed(id: string, at: string): Promise<void> {
-    await database.games.update(id, { lastPlayedAt: at });
+    await updateGameFields(database.games, id, { lastPlayedAt: at });
   }
 
   async function addAsset(file: Blob & { name?: string }): Promise<string> {

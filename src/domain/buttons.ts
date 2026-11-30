@@ -12,6 +12,7 @@ import {
   drawnFaceUp,
   homeDeckMap,
   isHolder,
+  ownerDecksById,
   raisedWhenMoved,
   sortByStacking,
   stackingComparator,
@@ -39,7 +40,9 @@ import type {
   BagObject,
   ButtonObject,
   ButtonStep,
+  CardAttributes,
   CardDef,
+  CardFilter,
   CardObject,
   CheckboxObject,
   CheckStep,
@@ -48,11 +51,14 @@ import type {
   DieObject,
   FlipMode,
   FlipStep,
+  IfStep,
+  MessageStep,
   MoveStep,
   ObjectId,
   ObjectKind,
   PickStep,
   RecallStep,
+  RepeatStep,
   RollStep,
   RotateStep,
   SortStep,
@@ -64,8 +70,27 @@ import type {
   TokenObject,
 } from './types';
 import { timerFinished } from './timer';
+import { compareNumbers, COMPARE_SYMBOLS, describeFilter, matchesFilter, numericAttribute } from './cardFilter';
+import { MAX_REPEAT } from './types';
 
-export const STEP_TYPES: StepType[] = ['move', 'pick', 'recall', 'rotate', 'flip', 'shuffle', 'sort', 'roll', 'counter', 'check', 'timer'];
+export { MAX_STEPS, MAX_DEPTH } from './steps';
+
+export const STEP_TYPES: StepType[] = [
+  'move',
+  'pick',
+  'recall',
+  'rotate',
+  'flip',
+  'shuffle',
+  'sort',
+  'roll',
+  'counter',
+  'check',
+  'timer',
+  'message',
+  'if',
+  'repeat',
+];
 
 export const STEP_LABELS: Record<StepType, string> = {
   move: 'Move objects',
@@ -79,9 +104,13 @@ export const STEP_LABELS: Record<StepType, string> = {
   counter: 'Change counter',
   check: 'Check boxes',
   timer: 'Timer',
+  message: 'Show message',
+  if: 'If / else',
+  repeat: 'Repeat',
 };
 
-export const MAX_STEPS = 100;
+/** Most steps one click runs (a Repeat counts every round), so a button can't hang the page. */
+export const MAX_RUN_STEPS = 10_000;
 
 export const BUTTON_LABEL_PADDING = 6;
 const MIN_FONT_SIZE = 6;
@@ -149,6 +178,12 @@ export function createStep(type: StepType): ButtonStep {
       return { ...base, type, mode: 'toggle' };
     case 'timer':
       return { ...base, type, mode: 'start' };
+    case 'if':
+      return { ...base, type, op: 'ge', value: 1, thenSteps: [], elseSteps: [] };
+    case 'repeat':
+      return { ...base, type, times: 2, steps: [] };
+    case 'message':
+      return { ...base, type, text: 'Message', show: 'toast' };
     case 'recall':
     case 'shuffle':
     case 'roll':
@@ -167,6 +202,9 @@ const STEP_KINDS: Partial<Record<StepType, ObjectKind[]>> = {
   counter: ['counter', 'deck'],
   check: ['checkbox', 'board', 'deck'],
   timer: ['timer'],
+  if: ['die', 'counter', 'deck', 'bag', 'token', 'checkbox', 'card'],
+  repeat: [],
+  message: [],
 };
 
 export function stepAcceptsObject(type: StepType, o: TabletopObject): boolean {
@@ -180,9 +218,9 @@ export type PickField = 'objects' | 'target' | 'value';
 const hasTargets = (step: ButtonStep): step is MoveStep | PickStep => step.type === 'move' || step.type === 'pick';
 
 /** Steps whose number can come from objects on the table (`valueFrom`). */
-export type ValueStep = MoveStep | FlipStep | RollStep | CounterStep;
-export const takesValue = (step: ButtonStep): step is ValueStep =>
-  step.type === 'move' || step.type === 'flip' || step.type === 'roll' || step.type === 'counter';
+export type ValueStep = MoveStep | FlipStep | RollStep | CounterStep | IfStep | RepeatStep | MessageStep;
+const VALUE_STEPS = new Set<StepType>(['move', 'flip', 'roll', 'counter', 'if', 'repeat', 'message']);
+export const takesValue = (step: ButtonStep): step is ValueStep => VALUE_STEPS.has(step.type);
 
 /** Kinds with a number a step can use (`objectValue`). */
 const VALUE_KINDS = new Set<ObjectKind>(['die', 'counter', 'deck', 'bag', 'token', 'checkbox']);
@@ -222,11 +260,62 @@ export function sumOfValues(state: TableState, ids: readonly ObjectId[]): number
   }, 0);
 }
 
+/**
+ * A card's attributes: the ones of the definition in its owning holder's card list (so edits there count for cards
+ * that are out), otherwise its own copy. Works for cards in holders (`CardDef`) and on the table (`CardObject`).
+ */
+export function cardAttributes(state: TableState, card: CardDef | CardObject): CardAttributes | undefined {
+  const defId = 'kind' in card ? card.cardDefId : card.id;
+  const owner = defId ? ownerDecksById(state.objects).get(defId) : undefined;
+  const def = owner?.initialCards.find((c) => c.id === defId);
+  return def ? def.attributes : card.attributes;
+}
+
+const passes = (state: TableState, card: CardDef | CardObject, where: CardFilter | undefined) =>
+  !where || matchesFilter(cardAttributes(state, card), where);
+
+/** What an If step measures on its objects as `state` has them (see `ConditionMeasure`). */
+export function conditionValue(state: TableState, step: IfStep): number {
+  const measure = step.measure ?? 'value';
+  let sum = 0;
+  for (const id of step.objectIds) {
+    const o = state.objects.find((x) => x.id === id);
+    if (!o) continue;
+    if (measure === 'value') {
+      if (step.where && o.kind === 'deck') sum += o.cards.filter((c) => passes(state, c, step.where)).length;
+      else if (step.where && o.kind === 'card') sum += passes(state, o, step.where) ? 1 : 0;
+      else sum += objectValue(o);
+      continue;
+    }
+    const top = o.kind === 'deck' ? o.cards[0] : o.kind === 'card' ? o : undefined;
+    if (!top) continue;
+    if (measure === 'top') sum += passes(state, top, step.where) ? 1 : 0;
+    else sum += numericAttribute(cardAttributes(state, top), step.attribute ?? '');
+  }
+  return sum;
+}
+
+/** Whether an If step's condition holds in `state`. */
+export function conditionHolds(state: TableState, step: IfStep): boolean {
+  const right = step.valueFrom ? sumOfValues(state, step.valueFrom) : step.value;
+  return compareNumbers(conditionValue(state, step), step.op, right);
+}
+
+/** A message step's text with `{value}` filled in from `state`. */
+export function messageText(state: TableState, step: MessageStep): string {
+  if (!step.valueFrom) return step.text;
+  const v = sumOfValues(state, step.valueFrom);
+  return step.text.replaceAll('{value}', String(Math.round(v * 100) / 100));
+}
+
 /** Whether `o` can be chosen for a step's object list, destination or value (a button never targets itself). */
 export function canPick(step: ButtonStep, field: PickField, o: TabletopObject, buttonId: ObjectId): boolean {
   if (o.id === buttonId) return false;
   if (field === 'value') return takesValue(step) && hasValue(o);
-  return field === 'target' ? hasTargets(step) : stepAcceptsObject(step.type, o);
+  if (field === 'target') return hasTargets(step);
+  // An If step only reads cards through a filter or their top card; plain values come from the other kinds.
+  if (step.type === 'if' && o.kind === 'card') return !!step.where || (step.measure ?? 'value') !== 'value';
+  return stepAcceptsObject(step.type, o);
 }
 
 /** Ids currently chosen in a step field. */
@@ -345,6 +434,12 @@ class PickNeeded {
   }
 }
 
+/** Text a button shows after it ran (Show message steps, or a note that it was stopped). */
+export interface ButtonMessage {
+  text: string;
+  show: 'toast' | 'dialog';
+}
+
 /** Applies commands to a working copy so that later steps see the effect of earlier ones. */
 class Plan {
   commands: Command[] = [];
@@ -352,6 +447,12 @@ class Plan {
   readonly picks: PickChoices;
   /** Stop at a Pick step without a choice (instead of skipping it). */
   readonly interactive: boolean;
+  readonly messages: ButtonMessage[] = [];
+  /** Steps run so far (`MAX_RUN_STEPS`). */
+  executed = 0;
+  stopped = false;
+  /** Times each step was reached, so a Pick step in a Repeat asks again every round. */
+  private readonly passes = new Map<string, number>();
 
   constructor(state: TableState, picks: PickChoices = {}, interactive = false) {
     this.state = state;
@@ -366,6 +467,13 @@ class Plan {
 
   find(id: ObjectId | undefined): TabletopObject | undefined {
     return id === undefined ? undefined : this.state.objects.find((o) => o.id === id);
+  }
+
+  /** How often step `id` was reached before (0 the first time), counting this time. */
+  pass(id: string): number {
+    const n = this.passes.get(id) ?? 0;
+    this.passes.set(id, n + 1);
+    return n;
   }
 }
 
@@ -528,6 +636,16 @@ function takeTokens(plan: Plan, token: TokenObject, n: number): string {
   return plan.find(fresh) ? fresh : token.id;
 }
 
+/**
+ * Draws a holder's / pile's cards matching the step's filter, the first `n` of them from its top or bottom (all when
+ * missing); returns the loose card ids in draw order.
+ */
+function drawMatching(plan: Plan, deck: DeckObject, n: number | undefined, step: MoveStep): string[] {
+  const ordered = step.deckMode === 'top' ? deck.cards : [...deck.cards].reverse();
+  const picked = ordered.filter((c) => passes(plan.state, c, step.where)).slice(0, n ?? Infinity);
+  return drawChosen(plan, deck.id, picked, step.orientation);
+}
+
 function moveToOne(plan: Plan, step: MoveStep, n: number | undefined, target: TabletopObject): void {
   const into = target.kind === 'deck' ? target : undefined;
   const rotation = alignedRotation(target);
@@ -535,6 +653,19 @@ function moveToOne(plan: Plan, step: MoveStep, n: number | undefined, target: Ta
     // Earlier iterations may have consumed it (an emptied pile, a merged card).
     const src = plan.find(listed.id);
     if (!src || src.id === target.id) continue;
+    if (step.where) {
+      // Filtered: only cards move, from holders / piles or lying loose.
+      if (src.kind === 'deck') {
+        const ids = drawMatching(plan, src, n, step);
+        // The last card put into a holder / bag ends on top, so add from the one that has to end up lowest.
+        const reverse = into ? step.deckMode === 'top' : target.kind === 'bag';
+        for (const id of reverse ? [...ids].reverse() : ids) deliver(plan, target, id, rotation);
+      } else if (src.kind === 'card' && passes(plan.state, src, step.where)) {
+        setOrientation(plan, src, step.orientation);
+        deliver(plan, target, src.id, rotation);
+      }
+      continue;
+    }
     if (src.kind === 'bag') {
       const count = Math.min(n ?? bagCount(src), bagCount(src));
       for (const id of drawFromBag(plan, src, count, step.deckMode, step.orientation)) deliver(plan, target, id, rotation);
@@ -571,6 +702,15 @@ function dealToMany(plan: Plan, step: MoveStep, count: number | undefined, targe
   for (const listed of resolveTargets(plan.state, step.objectIds)) {
     const src = plan.find(listed.id);
     if (!src || isTarget.has(src.id)) continue;
+    if (step.where) {
+      if (src.kind === 'deck')
+        drawMatching(plan, src, count === undefined ? undefined : count * n, step).forEach((id, i) => deliverTo(i, id));
+      else if (src.kind === 'card' && passes(plan.state, src, step.where)) {
+        setOrientation(plan, src, step.orientation);
+        deliverTo(turn++, src.id);
+      }
+      continue;
+    }
     if (src.kind === 'bag' || src.kind === 'deck') {
       const available = src.kind === 'bag' ? bagCount(src) : src.cards.length;
       const total = Math.min(count === undefined ? available : count * n, available);
@@ -709,11 +849,14 @@ function pickNextTo(plan: Plan, step: PickStep, deck: DeckObject, picked: CardDe
 function planPick(plan: Plan, step: PickStep): void {
   const targets = step.targetIds.map((id) => plan.find(id)).filter((t): t is TabletopObject => !!t);
   const preset = picksInEdit(step);
+  const pass = plan.pass(step.id);
+  // Later rounds of a Repeat ask again, under their own key.
+  const keyId = pass === 0 ? step.id : `${step.id}#${pass}`;
   let turn = 0;
   for (const id of step.objectIds) {
     const deck = plan.find(id);
     if (deck?.kind !== 'deck' || (!preset && deck.cards.length === 0)) continue;
-    const key = pickKey(step.id, deck.id);
+    const key = pickKey(keyId, deck.id);
     const chosen = preset ? (step.cards?.[deck.id] ?? []) : plan.picks[key];
     if (!chosen) {
       if (plan.interactive) throw new PickNeeded({ key, step, deck });
@@ -841,16 +984,17 @@ function planFlip(plan: Plan, step: FlipStep, random: RandomSource): void {
   let looseLeft = count ?? Infinity;
   for (const o of resolveTargets(plan.state, step.objectIds)) {
     if (o.kind === 'card') {
-      if (looseLeft <= 0) continue;
+      if (looseLeft <= 0 || !passes(plan.state, o, step.where)) continue;
       looseLeft--;
       if (flipsOver(step.mode, o.faceUp, random)) plan.emit({ type: 'FlipCard', id: o.id });
     } else if (o.kind === 'deck' && o.cards.length > 0) {
-      if (count === undefined) {
+      if (count === undefined && !step.where) {
         // A deck/pile is turned over as a whole when its top side isn't the requested one.
         if (flipsOver(step.mode, topFaceUp(o), random)) plan.emit({ type: 'FlipDeck', id: o.id });
       } else {
-        // Only its top cards: each is turned over where it lies, so the order stays.
-        for (const c of o.cards.slice(0, count)) {
+        // Only its top (matching) cards: each is turned over where it lies, so the order stays.
+        const cards = o.cards.filter((c) => passes(plan.state, c, step.where)).slice(0, count ?? Infinity);
+        for (const c of cards) {
           if (flipsOver(step.mode, c.faceUp === true, random)) plan.emit({ type: 'FlipDeckCard', deckId: o.id, cardId: c.id });
         }
       }
@@ -982,6 +1126,29 @@ function planStep(plan: Plan, step: ButtonStep, random: RandomSource, now: numbe
       return planCheck(plan, step);
     case 'timer':
       return planTimer(plan, step, now);
+    case 'message':
+      plan.messages.push({ text: messageText(plan.state, step), show: step.show });
+      return;
+    case 'if':
+      return runSteps(plan, conditionHolds(plan.state, step) ? step.thenSteps : step.elseSteps, random, now);
+    case 'repeat': {
+      const times = Math.min(MAX_REPEAT, Math.max(0, Math.round(stepValue(plan, step, step.times))));
+      for (let i = 0; i < times && !plan.stopped; i++) runSteps(plan, step.steps, random, now);
+      return;
+    }
+  }
+}
+
+/** Runs steps in order, until the run has used up `MAX_RUN_STEPS`. */
+function runSteps(plan: Plan, steps: readonly ButtonStep[], random: RandomSource, now: number): void {
+  for (const step of steps) {
+    if (plan.stopped) return;
+    if (++plan.executed > MAX_RUN_STEPS) {
+      plan.stopped = true;
+      plan.messages.push({ text: `Stopped after ${MAX_RUN_STEPS} steps (check the Repeat steps).`, show: 'toast' });
+      return;
+    }
+    planStep(plan, step, random, now);
   }
 }
 
@@ -998,7 +1165,7 @@ export function planButton(
   picks: PickChoices = {},
 ): Command | null {
   const plan = new Plan(state, picks);
-  for (const step of button.steps) planStep(plan, step, random, now);
+  runSteps(plan, button.steps, random, now);
   return finishPlan(plan, state);
 }
 
@@ -1007,21 +1174,22 @@ function finishPlan(plan: Plan, state: TableState): Command | null {
   return { type: 'Batch', commands: plan.commands };
 }
 
-export type ButtonRun = { done: true; command: Command | null } | { done: false; pick: PendingPick };
+export type ButtonRun = { done: true; command: Command | null; messages: ButtonMessage[] } | { done: false; pick: PendingPick };
 
 /**
  * Like `planButton`, but stops at the first Pick step holder without a choice in `picks` and returns it, so the
  * player can choose. Plan again with the choice added (and the same random source seed and `now`) to go on.
+ * When done, also returns the messages to show.
  */
 export function planButtonRun(state: TableState, button: ButtonObject, random: RandomSource, now: number, picks: PickChoices): ButtonRun {
   const plan = new Plan(state, picks, true);
   try {
-    for (const step of button.steps) planStep(plan, step, random, now);
+    runSteps(plan, button.steps, random, now);
   } catch (e) {
     if (e instanceof PickNeeded) return { done: false, pick: e.pick };
     throw e;
   }
-  return { done: true, command: finishPlan(plan, state) };
+  return { done: true, command: finishPlan(plan, state), messages: plan.messages };
 }
 
 function nameOf(state: TableState, id: ObjectId): string {
@@ -1054,8 +1222,9 @@ export function describeStep(state: TableState, step: ButtonStep): string {
       const all = step.count === undefined && !step.valueFrom;
       const n = numberText(state, step, step.count);
       const subject = all ? what : `${step.deckMode} ${n} card${n === '1' ? '' : 's'} of ${what}`;
-      if (step.targetIds.length > 1) return all ? `Move ${what} to ${to} in turn` : `Move ${subject} to each of ${to}`;
-      return `Move ${subject} to ${to}`;
+      const only = step.where ? ` (only ${describeFilter(step.where)})` : '';
+      if (step.targetIds.length > 1) return `${all ? `Move ${what} to ${to} in turn` : `Move ${subject} to each of ${to}`}${only}`;
+      return `Move ${subject} to ${to}${only}`;
     }
     case 'recall': {
       const extras = [
@@ -1073,9 +1242,10 @@ export function describeStep(state: TableState, step: ButtonStep): string {
     }
     case 'flip': {
       const side = { toggle: '', faceUp: ' face up', faceDown: ' face down', random: ' at random' }[step.mode];
-      if (step.count === undefined && !step.valueFrom) return `Flip ${what}${side}`;
+      const only = step.where ? ` (only ${describeFilter(step.where)})` : '';
+      if (step.count === undefined && !step.valueFrom) return `Flip ${what}${side}${only}`;
       const n = numberText(state, step, step.count);
-      return `Flip first ${n} card${n === '1' ? '' : 's'} of ${what}${side}`;
+      return `Flip first ${n} card${n === '1' ? '' : 's'} of ${what}${side}${only}`;
     }
     case 'shuffle':
       return `Shuffle ${what}`;
@@ -1100,6 +1270,36 @@ export function describeStep(state: TableState, step: ButtonStep): string {
       return step.mode === 'toggle' ? `Toggle ${what}` : step.mode === 'check' ? `Check ${what}` : `Uncheck ${what}`;
     case 'timer':
       return `${TIMER_STEP_VERBS[step.mode]} ${what}`;
+    case 'if':
+      return `If ${conditionText(state, step)} ${COMPARE_SYMBOLS[step.op]} ${numberText(state, step, step.value)}`;
+    case 'repeat': {
+      const n = numberText(state, step, step.times);
+      return `Repeat ${n} time${n === '1' ? '' : 's'}`;
+    }
+    case 'message': {
+      const text = step.text.length > 40 ? `${step.text.slice(0, 40)}…` : step.text;
+      return `Show “${text}”${step.show === 'dialog' ? ' in a dialog' : ''}`;
+    }
+  }
+}
+
+/** The left side of an If step's condition, e.g. "(cost of the top card of Deck)". */
+function conditionText(state: TableState, step: IfStep): string {
+  const what = step.objectIds.length
+    ? step.objectIds
+        .slice(0, 3)
+        .map((id) => nameOf(state, id))
+        .join(' + ')
+    : 'nothing selected';
+  const more = step.objectIds.length > 3 ? ` +${step.objectIds.length - 3} more` : '';
+  const where = step.where ? ` where ${describeFilter(step.where)}` : '';
+  switch (step.measure ?? 'value') {
+    case 'value':
+      return step.where ? `(cards of ${what}${more}${where})` : `(value of ${what}${more})`;
+    case 'top':
+      return `(top card of ${what}${more}${where})`;
+    case 'attribute':
+      return `(${step.attribute?.trim() || '?'} of the top card of ${what}${more})`;
   }
 }
 
