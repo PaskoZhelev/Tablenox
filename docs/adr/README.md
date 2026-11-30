@@ -363,7 +363,7 @@ A single click only selects, so dice can be dragged without accidental rolls. Ro
 
 - **`valueFrom?: ObjectId[]`** on the steps with a number (Move and Flip `count`, Roll `set` face, Counter `amount`; `ValueStep` / `takesValue` in `domain/buttons.ts`). When set (even empty), the number is the sum of these objects' `objectValue` as `plan.state` has them when the step starts, i.e. after the earlier steps; missing = the typed number. A Move / Flip count taken from the table is rounded and at least 0 (0 or nothing picked moves / flips nothing, never "all").
 - **`objectValue`**: a die's face (a custom face's label when it is a number, otherwise its position), a counter's value, the cards in a holder / pile, the pieces in a bag (`bagCount`), the tokens in a stack, 1 / 0 for a checkbox. Other kinds can't be picked (`hasValue`).
-- **Editor:** a *Number* choice (*Typed in* / *Value of objects on the table*) replaces the number field with a third pick field (`PickField` / `PickingState.field` `value`, button *Pick values on table*); switching back removes `valueFrom` and ends that pick mode. Summaries show e.g. *(value of White die 1 + White die 2)*.
+- **Editor:** a *Number to use* choice (*A fixed number (enter it below)* / *The value of objects on the table (read when the button runs)*) replaces the number field with a third pick field (`PickField` / `PickingState.field` `value`, button *Pick values on table*); switching back removes `valueFrom` and ends that pick mode. Summaries show e.g. *(value of White die 1 + White die 2)*.
 - **References:** `withRefsMoved` (token merges) and `pasteStep` remap `valueFrom` like `objectIds` / `targetIds`.
 - **Counter `subtract` mode**, since a picked value can't be typed negative ("lose HP = the roll").
 

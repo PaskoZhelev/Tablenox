@@ -167,11 +167,11 @@ function ValueSource({
   return (
     <>
       <SelectField
-        label="Number"
+        label="Number to use"
         value={fromTable ? 'table' : 'typed'}
         options={[
-          { value: 'typed', label: 'Typed in' },
-          { value: 'table', label: 'Value of objects on the table' },
+          { value: 'typed', label: 'A fixed number (enter it below)' },
+          { value: 'table', label: 'The value of objects on the table (read when the button runs)' },
         ]}
         onChange={(source) => {
           if (source === 'table') return onChange({ ...step, valueFrom: step.valueFrom ?? [] });

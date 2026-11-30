@@ -3012,7 +3012,7 @@ test('automation: a step can use the value of objects on the table, e.g. add the
   await pickStepObject(page, panel, 'White die 2');
   await addStep('Change counter');
   await pickStepObject(page, panel, 'Round');
-  await panel.getByLabel('Number').selectOption('table');
+  await panel.getByLabel('Number to use').selectOption('table');
   await expect(panel.getByLabel('Amount')).toHaveCount(0);
   await pickStepObject(page, panel, 'White die 1', 'Pick values on table');
   await pickStepObject(page, panel, 'White die 2', 'Pick values on table');
@@ -3020,9 +3020,9 @@ test('automation: a step can use the value of objects on the table, e.g. add the
   const ids = [await obj<string>(page, 'White die 1', 'o.id'), await obj<string>(page, 'White die 2', 'o.id')];
   await expect.poll(() => obj(page, 'Button', 'o.steps[1]')).toMatchObject({ type: 'counter', mode: 'add', valueFrom: ids });
   // Back to a typed number: the picked objects are dropped.
-  await panel.getByLabel('Number').selectOption('typed');
+  await panel.getByLabel('Number to use').selectOption('typed');
   await expect.poll(() => obj(page, 'Button', "'valueFrom' in o.steps[1]")).toBe(false);
-  await panel.getByLabel('Number').selectOption('table');
+  await panel.getByLabel('Number to use').selectOption('table');
   await pickStepObject(page, panel, 'White die 1', 'Pick values on table');
   await pickStepObject(page, panel, 'White die 2', 'Pick values on table');
   await page.keyboard.press('Escape');
