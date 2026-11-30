@@ -174,20 +174,65 @@ export function stepAcceptsObject(type: StepType, o: TabletopObject): boolean {
   return STEP_KINDS[type]?.includes(o.kind) ?? true;
 }
 
-export type PickField = 'objects' | 'target';
+export type PickField = 'objects' | 'target' | 'value';
 
 /** Steps with destinations (`targetIds`). */
 const hasTargets = (step: ButtonStep): step is MoveStep | PickStep => step.type === 'move' || step.type === 'pick';
 
-/** Whether `o` can be chosen for a step's object list or destination (a button never targets itself). */
+/** Steps whose number can come from objects on the table (`valueFrom`). */
+export type ValueStep = MoveStep | FlipStep | RollStep | CounterStep;
+export const takesValue = (step: ButtonStep): step is ValueStep =>
+  step.type === 'move' || step.type === 'flip' || step.type === 'roll' || step.type === 'counter';
+
+/** Kinds with a number a step can use (`objectValue`). */
+const VALUE_KINDS = new Set<ObjectKind>(['die', 'counter', 'deck', 'bag', 'token', 'checkbox']);
+export const hasValue = (o: TabletopObject) => VALUE_KINDS.has(o.kind);
+
+/**
+ * The number an object stands for in a step's `valueFrom`: a die's face (a custom face's label when it is a number,
+ * otherwise its position), a counter's value, the cards in a holder / pile, the pieces in a bag, the tokens in a
+ * stack, 1 for a checked checkbox; 0 for anything else.
+ */
+export function objectValue(o: TabletopObject): number {
+  switch (o.kind) {
+    case 'die': {
+      const label = o.faces?.[o.value - 1]?.label.trim() ?? '';
+      return /^-?\d+(\.\d+)?$/.test(label) ? Number(label) : o.value;
+    }
+    case 'counter':
+      return o.value;
+    case 'deck':
+      return o.cards.length;
+    case 'bag':
+      return bagCount(o);
+    case 'token':
+      return tokenCount(o);
+    case 'checkbox':
+      return o.checked ? 1 : 0;
+    default:
+      return 0;
+  }
+}
+
+/** Sum of the values of the listed objects in `state` (missing ones count 0). */
+export function sumOfValues(state: TableState, ids: readonly ObjectId[]): number {
+  return ids.reduce((sum, id) => {
+    const o = state.objects.find((x) => x.id === id);
+    return o ? sum + objectValue(o) : sum;
+  }, 0);
+}
+
+/** Whether `o` can be chosen for a step's object list, destination or value (a button never targets itself). */
 export function canPick(step: ButtonStep, field: PickField, o: TabletopObject, buttonId: ObjectId): boolean {
   if (o.id === buttonId) return false;
+  if (field === 'value') return takesValue(step) && hasValue(o);
   return field === 'target' ? hasTargets(step) : stepAcceptsObject(step.type, o);
 }
 
 /** Ids currently chosen in a step field. */
 export function pickedIds(step: ButtonStep, field: PickField): ObjectId[] {
   if (field === 'objects') return step.objectIds;
+  if (field === 'value') return takesValue(step) ? (step.valueFrom ?? []) : [];
   return hasTargets(step) ? step.targetIds : [];
 }
 
@@ -199,11 +244,17 @@ function pickInto(list: ObjectId[], ids: ObjectId[], how: 'toggle' | 'add'): Obj
 }
 
 /**
- * Applies a table pick to a step's object list or (move steps) its destinations: `toggle` adds or removes one
- * object, `add` adds every given object (box selection).
+ * Applies a table pick to a step's object list, (move / pick steps) its destinations or (value steps) the objects
+ * its number comes from: `toggle` adds or removes one object, `add` adds every given object (box selection).
  */
 export function applyPick(step: ButtonStep, field: PickField, ids: ObjectId[], how: 'toggle' | 'add'): ButtonStep {
   if (ids.length === 0) return step;
+  if (field === 'value') {
+    if (!takesValue(step)) return step;
+    const current = step.valueFrom ?? [];
+    const valueFrom = pickInto(current, ids, how);
+    return valueFrom === current ? step : { ...step, valueFrom };
+  }
   if (field === 'target') {
     if (!hasTargets(step)) return step;
     const targetIds = pickInto(step.targetIds, ids, how);
@@ -319,6 +370,19 @@ class Plan {
 }
 
 const normalizeDegrees = (d: number) => ((d % 360) + 360) % 360;
+
+/** A value step's number when it runs: the sum of its `valueFrom` objects now, or the typed `typed`. */
+function stepValue(plan: Plan, step: ValueStep, typed: number): number;
+function stepValue(plan: Plan, step: ValueStep, typed: number | undefined): number | undefined;
+function stepValue(plan: Plan, step: ValueStep, typed: number | undefined): number | undefined {
+  return step.valueFrom ? sumOfValues(plan.state, step.valueFrom) : typed;
+}
+
+/** A Move / Flip step's count (missing = all); one taken from the table is a whole number, at least 0. */
+function stepCount(plan: Plan, step: MoveStep | FlipStep): number | undefined {
+  const n = stepValue(plan, step, step.count);
+  return n === undefined ? undefined : Math.max(0, Math.round(n));
+}
 
 function setOrientation(plan: Plan, card: CardObject, orientation: StepOrientation): void {
   if (orientation === 'keep' || card.faceUp === (orientation === 'faceUp')) return;
@@ -443,11 +507,13 @@ function deliver(plan: Plan, target: TabletopObject, id: string, rotation: numbe
  */
 function planMove(plan: Plan, step: MoveStep): void {
   const targets = step.targetIds.map((id) => plan.find(id)).filter((t): t is TabletopObject => !!t);
-  if (targets.length === 1) moveToOne(plan, step, targets[0]);
+  const count = stepCount(plan, step);
+  if (targets.length === 1) moveToOne(plan, step, count, targets[0]);
   else if (targets.length > 1)
     dealToMany(
       plan,
       step,
+      count,
       targets.map((t) => t.id),
     );
 }
@@ -462,7 +528,7 @@ function takeTokens(plan: Plan, token: TokenObject, n: number): string {
   return plan.find(fresh) ? fresh : token.id;
 }
 
-function moveToOne(plan: Plan, step: MoveStep, target: TabletopObject): void {
+function moveToOne(plan: Plan, step: MoveStep, n: number | undefined, target: TabletopObject): void {
   const into = target.kind === 'deck' ? target : undefined;
   const rotation = alignedRotation(target);
   for (const listed of resolveTargets(plan.state, step.objectIds)) {
@@ -470,10 +536,10 @@ function moveToOne(plan: Plan, step: MoveStep, target: TabletopObject): void {
     const src = plan.find(listed.id);
     if (!src || src.id === target.id) continue;
     if (src.kind === 'bag') {
-      const count = Math.min(step.count ?? bagCount(src), bagCount(src));
+      const count = Math.min(n ?? bagCount(src), bagCount(src));
       for (const id of drawFromBag(plan, src, count, step.deckMode, step.orientation)) deliver(plan, target, id, rotation);
     } else if (src.kind === 'deck') {
-      const count = Math.min(step.count ?? src.cards.length, src.cards.length);
+      const count = Math.min(n ?? src.cards.length, src.cards.length);
       if (count === 0) continue;
       if (into) moveCardsToDeck(plan, src, into, count, step.deckMode, step.orientation);
       else {
@@ -484,16 +550,16 @@ function moveToOne(plan: Plan, step: MoveStep, target: TabletopObject): void {
     } else if (src.kind === 'card') {
       setOrientation(plan, src, step.orientation);
       deliver(plan, target, src.id, rotation);
-    } else if (src.kind === 'token' && step.count !== undefined) {
+    } else if (src.kind === 'token' && n !== undefined) {
       // A token stack gives up `count` tokens, like a holder gives up cards.
-      deliver(plan, target, takeTokens(plan, src, step.count), rotation);
+      if (n > 0) deliver(plan, target, takeTokens(plan, src, n), rotation);
     } else if (target.kind !== 'bag' || bagAccepts(src)) {
       deliver(plan, target, src.id, rotation);
     }
   }
 }
 
-function dealToMany(plan: Plan, step: MoveStep, targetIds: ObjectId[]): void {
+function dealToMany(plan: Plan, step: MoveStep, count: number | undefined, targetIds: ObjectId[]): void {
   const isTarget = new Set(targetIds);
   const n = targetIds.length;
   const deliverTo = (i: number, id: string) => {
@@ -507,7 +573,7 @@ function dealToMany(plan: Plan, step: MoveStep, targetIds: ObjectId[]): void {
     if (!src || isTarget.has(src.id)) continue;
     if (src.kind === 'bag' || src.kind === 'deck') {
       const available = src.kind === 'bag' ? bagCount(src) : src.cards.length;
-      const total = Math.min(step.count === undefined ? available : step.count * n, available);
+      const total = Math.min(count === undefined ? available : count * n, available);
       if (total === 0) continue;
       const ids =
         src.kind === 'bag'
@@ -518,13 +584,13 @@ function dealToMany(plan: Plan, step: MoveStep, targetIds: ObjectId[]): void {
     } else if (src.kind === 'card') {
       setOrientation(plan, src, step.orientation);
       deliverTo(turn++, src.id);
-    } else if (src.kind === 'token' && step.count !== undefined) {
+    } else if (src.kind === 'token' && count !== undefined) {
       // A token stack deals `count` tokens to each destination, while it has them.
       let left = tokenCount(src);
-      for (let i = 0; i < n && left > 0; i++) {
+      for (let i = 0; i < n && left > 0 && count > 0; i++) {
         const now = plan.find(src.id);
         if (now?.kind !== 'token') break;
-        const take = Math.min(step.count, left);
+        const take = Math.min(count, left);
         left -= take;
         deliverTo(i, takeTokens(plan, now, take));
       }
@@ -771,7 +837,7 @@ function flipsOver(mode: FlipMode, faceUp: boolean, random: RandomSource): boole
 }
 
 function planFlip(plan: Plan, step: FlipStep, random: RandomSource): void {
-  const count = step.count;
+  const count = stepCount(plan, step);
   let looseLeft = count ?? Infinity;
   for (const o of resolveTargets(plan.state, step.objectIds)) {
     if (o.kind === 'card') {
@@ -798,20 +864,23 @@ export function setDieFace(die: DieObject, value: number | undefined): number {
 }
 
 function planRoll(plan: Plan, step: RollStep, random: RandomSource): void {
+  const face = step.mode === 'set' ? stepValue(plan, step, step.value) : undefined;
   for (const o of resolveTargets(plan.state, step.objectIds)) {
     if (o.kind !== 'die') continue;
     if (step.mode !== 'set') plan.emit(rollDieCommand(o, random));
     else {
-      const value = setDieFace(o, step.value);
+      const value = setDieFace(o, face);
       if (value !== o.value) plan.emit({ type: 'UpdateObject', id: o.id, patch: { value } });
     }
   }
 }
 
 function planCounter(plan: Plan, step: CounterStep): void {
+  const amount = stepValue(plan, step, step.amount);
   for (const o of resolveTargets(plan.state, step.objectIds)) {
-    if (o.kind === 'counter')
-      plan.emit({ type: 'IncrementCounter', id: o.id, delta: step.mode === 'add' ? step.amount : step.amount - o.value });
+    if (o.kind !== 'counter') continue;
+    const delta = step.mode === 'add' ? amount : step.mode === 'subtract' ? -amount : amount - o.value;
+    plan.emit({ type: 'IncrementCounter', id: o.id, delta });
   }
 }
 
@@ -967,15 +1036,25 @@ export function describeObjects(state: TableState, ids: readonly ObjectId[]): st
   return ids.length > 3 ? `${names.join(', ')} +${ids.length - 3} more` : names.join(', ');
 }
 
+/** A value step's number in a summary: the typed one, or where it comes from, e.g. "(value of Die + Die 2)". */
+function numberText(state: TableState, step: ValueStep, typed: number | undefined): string {
+  if (!step.valueFrom) return String(typed);
+  if (step.valueFrom.length === 0) return '(no value picked)';
+  const names = step.valueFrom.slice(0, 3).map((id) => nameOf(state, id));
+  const more = step.valueFrom.length > 3 ? ` +${step.valueFrom.length - 3} more` : '';
+  return `(value of ${names.join(' + ')}${more})`;
+}
+
 /** One-line summary of a step, e.g. "Move top 2 cards of Deck to Hand". */
 export function describeStep(state: TableState, step: ButtonStep): string {
   const what = describeObjects(state, step.objectIds);
   switch (step.type) {
     case 'move': {
       const to = step.targetIds.length ? describeObjects(state, step.targetIds) : 'no destination';
-      const n = step.count;
-      const subject = n === undefined ? what : `${step.deckMode} ${n} card${n === 1 ? '' : 's'} of ${what}`;
-      if (step.targetIds.length > 1) return n === undefined ? `Move ${what} to ${to} in turn` : `Move ${subject} to each of ${to}`;
+      const all = step.count === undefined && !step.valueFrom;
+      const n = numberText(state, step, step.count);
+      const subject = all ? what : `${step.deckMode} ${n} card${n === '1' ? '' : 's'} of ${what}`;
+      if (step.targetIds.length > 1) return all ? `Move ${what} to ${to} in turn` : `Move ${subject} to each of ${to}`;
       return `Move ${subject} to ${to}`;
     }
     case 'recall': {
@@ -994,8 +1073,9 @@ export function describeStep(state: TableState, step: ButtonStep): string {
     }
     case 'flip': {
       const side = { toggle: '', faceUp: ' face up', faceDown: ' face down', random: ' at random' }[step.mode];
-      const n = step.count;
-      return `Flip ${n === undefined ? what : `first ${n} card${n === 1 ? '' : 's'} of ${what}`}${side}`;
+      if (step.count === undefined && !step.valueFrom) return `Flip ${what}${side}`;
+      const n = numberText(state, step, step.count);
+      return `Flip first ${n} card${n === '1' ? '' : 's'} of ${what}${side}`;
     }
     case 'shuffle':
       return `Shuffle ${what}`;
@@ -1010,9 +1090,12 @@ export function describeStep(state: TableState, step: ButtonStep): string {
       return `Pick ${n} chosen card${n === 1 ? '' : 's'} from ${what} to ${to}${inTurn}${side}`;
     }
     case 'roll':
-      return step.mode === 'set' ? `Set ${what} to face ${step.value ?? 1}` : `Roll ${what}`;
-    case 'counter':
-      return step.mode === 'add' ? `Change ${what} by ${step.amount}` : `Set ${what} to ${step.amount}`;
+      return step.mode === 'set' ? `Set ${what} to face ${numberText(state, step, step.value ?? 1)}` : `Roll ${what}`;
+    case 'counter': {
+      const n = numberText(state, step, step.amount);
+      if (step.mode === 'add') return `Change ${what} by ${n}`;
+      return step.mode === 'subtract' ? `Lower ${what} by ${n}` : `Set ${what} to ${n}`;
+    }
     case 'check':
       return step.mode === 'toggle' ? `Toggle ${what}` : step.mode === 'check' ? `Check ${what}` : `Uncheck ${what}`;
     case 'timer':

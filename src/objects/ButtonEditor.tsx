@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../components/Icon';
 import { CheckboxField, ColorField, NumberField, SelectField, TextField } from '../components/fields';
 import { chooseStepCards, focusObject, runButton } from '../canvas/actions';
@@ -15,6 +15,7 @@ import {
   STEP_TYPES,
   withPickHolders,
   type PickField,
+  type ValueStep,
 } from '../domain/buttons';
 import { displayName, kindLabel } from '../domain/objects';
 import type { ButtonObject, ButtonStep, MoveStep, ObjectId, PickStep, StepType, TabletopObject } from '../domain/types';
@@ -57,7 +58,7 @@ const objectLabel = (o: TabletopObject) => (o.name.trim() ? `${o.name} (${kindLa
 /** Toggles pick mode for one step field: clicks on the table then choose objects for it. */
 function PickToggle({ buttonId, stepId, field }: { buttonId: ObjectId; stepId: string; field: PickField }) {
   const active = useTableStore((s) => s.picking?.buttonId === buttonId && s.picking.stepId === stepId && s.picking.field === field);
-  const label = field === 'target' ? 'Pick destinations on table' : 'Pick on table';
+  const label = field === 'target' ? 'Pick destinations on table' : field === 'value' ? 'Pick values on table' : 'Pick on table';
   return (
     <button
       type="button"
@@ -66,7 +67,9 @@ function PickToggle({ buttonId, stepId, field }: { buttonId: ObjectId; stepId: s
       title={
         field === 'target'
           ? 'Click destinations on the table; click again to remove one'
-          : 'Click objects on the table; Shift+drag to box-select several'
+          : field === 'value'
+            ? 'Click dice, counters, holders, bags, token stacks or checkboxes on the table; click again to remove one'
+            : 'Click objects on the table; Shift+drag to box-select several'
       }
       onClick={() => useTableStore.getState().setPicking(active ? null : { buttonId, stepId, field })}
     >
@@ -107,6 +110,7 @@ function ObjectPicker({
   pick,
   onChange,
   source,
+  field = 'objects',
 }: {
   label: string;
   ids: ObjectId[];
@@ -115,6 +119,7 @@ function ObjectPicker({
   onChange: (ids: ObjectId[]) => void;
   /** A move step's "what to move" list, styled apart from its destination. */
   source?: boolean;
+  field?: PickField;
 }) {
   return (
     <div className={`field ${source ? 'pick-source' : ''}`}>
@@ -129,9 +134,71 @@ function ObjectPicker({
         </ul>
       )}
       <div className="pick-row">
-        <PickToggle {...pick} field="objects" />
+        <PickToggle {...pick} field={field} />
       </div>
     </div>
+  );
+}
+
+/** A value step without `valueFrom` (back to the typed number). */
+function withoutValueFrom<T extends ValueStep>(step: T): T {
+  const { valueFrom: _from, ...rest } = step;
+  return rest as T;
+}
+
+/**
+ * Where a step's number comes from: typed in (`children`, the number field) or the sum of the values of objects
+ * picked on the table, read when the step runs (so a die rolled by an earlier step counts with its new face).
+ */
+function ValueSource({
+  step,
+  objects,
+  pick,
+  onChange,
+  children,
+}: {
+  step: ValueStep;
+  objects: TabletopObject[];
+  pick: { buttonId: ObjectId; stepId: string };
+  onChange: (next: ValueStep) => void;
+  children: ReactNode;
+}) {
+  const fromTable = step.valueFrom !== undefined;
+  return (
+    <>
+      <SelectField
+        label="Number"
+        value={fromTable ? 'table' : 'typed'}
+        options={[
+          { value: 'typed', label: 'Typed in' },
+          { value: 'table', label: 'Value of objects on the table' },
+        ]}
+        onChange={(source) => {
+          if (source === 'table') return onChange({ ...step, valueFrom: step.valueFrom ?? [] });
+          const s = useTableStore.getState();
+          if (s.picking?.stepId === step.id && s.picking.field === 'value') s.setPicking(null);
+          onChange(withoutValueFrom(step));
+        }}
+      />
+      {fromTable ? (
+        <>
+          <ObjectPicker
+            label="Use the value of"
+            field="value"
+            ids={step.valueFrom ?? []}
+            allObjects={objects}
+            pick={pick}
+            onChange={(valueFrom) => onChange({ ...step, valueFrom })}
+          />
+          <p className="hint">
+            When the step runs: a die’s face, a counter’s value, the cards in a holder or pile, the pieces in a bag, the tokens in a stack,
+            1 for a checked box. Several objects are added up. Earlier steps count, so a die rolled in a step above gives its new face.
+          </p>
+        </>
+      ) : (
+        children
+      )}
+    </>
   );
 }
 
@@ -247,19 +314,21 @@ function StepFields({
         <>
           {picker}
           <TargetPicker step={step} allObjects={objects} pick={pick} onChange={(targetIds) => onChange({ ...step, targetIds })} />
-          <NumberField
-            label={
-              step.targetIds.length > 1
-                ? 'Cards or pieces each destination gets from each holder / pile / bag (empty = deal them all)'
-                : 'Cards or pieces taken from each holder / pile / bag (empty = all)'
-            }
-            value={step.count ?? null}
-            min={1}
-            max={5000}
-            allowEmpty
-            emptyLabel="all"
-            onCommit={(count) => onChange({ ...step, count: count === null ? undefined : Math.round(count) })}
-          />
+          <ValueSource step={step} objects={objects} pick={pick} onChange={onChange}>
+            <NumberField
+              label={
+                step.targetIds.length > 1
+                  ? 'Cards or pieces each destination gets from each holder / pile / bag (empty = deal them all)'
+                  : 'Cards or pieces taken from each holder / pile / bag (empty = all)'
+              }
+              value={step.count ?? null}
+              min={1}
+              max={5000}
+              allowEmpty
+              emptyLabel="all"
+              onCommit={(count) => onChange({ ...step, count: count === null ? undefined : Math.round(count) })}
+            />
+          </ValueSource>
           <SelectField
             label="Take from the"
             value={step.deckMode}
@@ -340,15 +409,17 @@ function StepFields({
             ]}
             onChange={(mode) => onChange({ ...step, mode })}
           />
-          <NumberField
-            label="Cards to flip (empty = all)"
-            value={step.count ?? null}
-            min={1}
-            max={5000}
-            allowEmpty
-            emptyLabel="all"
-            onCommit={(count) => onChange({ ...step, count: count === null ? undefined : Math.round(count) })}
-          />
+          <ValueSource step={step} objects={objects} pick={pick} onChange={onChange}>
+            <NumberField
+              label="Cards to flip (empty = all)"
+              value={step.count ?? null}
+              min={1}
+              max={5000}
+              allowEmpty
+              emptyLabel="all"
+              onCommit={(count) => onChange({ ...step, count: count === null ? undefined : Math.round(count) })}
+            />
+          </ValueSource>
           <p className="hint">
             With a number, only the first cards flip: the top ones of each holder or pile (turned over where they lie) and the first loose
             cards in the list.
@@ -380,11 +451,14 @@ function StepFields({
             value={step.mode}
             options={[
               { value: 'add', label: 'Add (negative to subtract)' },
+              { value: 'subtract', label: 'Subtract' },
               { value: 'set', label: 'Set to' },
             ]}
             onChange={(mode) => onChange({ ...step, mode })}
           />
-          <NumberField label="Amount" value={step.amount} onCommit={(amount) => onChange({ ...step, amount: amount ?? 0 })} />
+          <ValueSource step={step} objects={objects} pick={pick} onChange={onChange}>
+            <NumberField label="Amount" value={step.amount} onCommit={(amount) => onChange({ ...step, amount: amount ?? 0 })} />
+          </ValueSource>
         </>
       );
     case 'check':
@@ -463,18 +537,24 @@ function StepFields({
               { value: 'set', label: 'Set to a face' },
             ]}
             onChange={(mode) =>
-              onChange(mode === 'set' ? { ...step, mode, value: step.value ?? 1 } : { ...step, mode: undefined, value: undefined })
+              onChange(
+                mode === 'set'
+                  ? { ...step, mode, value: step.value ?? 1 }
+                  : { ...withoutValueFrom(step), mode: undefined, value: undefined },
+              )
             }
           />
           {step.mode === 'set' && (
             <>
-              <NumberField
-                label="Face"
-                value={step.value ?? 1}
-                min={1}
-                max={1000}
-                onCommit={(value) => onChange({ ...step, value: Math.max(1, Math.round(value ?? 1)) })}
-              />
+              <ValueSource step={step} objects={objects} pick={pick} onChange={onChange}>
+                <NumberField
+                  label="Face"
+                  value={step.value ?? 1}
+                  min={1}
+                  max={1000}
+                  onCommit={(value) => onChange({ ...step, value: Math.max(1, Math.round(value ?? 1)) })}
+                />
+              </ValueSource>
               <p className="hint">
                 The face number: the value for a numbered die, the position in the list for a die with custom faces. A die with fewer faces
                 shows its last one.
@@ -702,7 +782,9 @@ export function PickBanner() {
       <span>
         {picking.field === 'target'
           ? `Click destinations for ${what}; click one again to remove it. Shift+drag to select several.`
-          : `Click objects to add or remove them for ${what}. Shift+drag to select several.`}
+          : picking.field === 'value'
+            ? `Click the objects whose value ${what} uses (dice, counters, holders, bags, token stacks, checkboxes); click one again to remove it.`
+            : `Click objects to add or remove them for ${what}. Shift+drag to select several.`}
       </span>
       <button type="button" className="btn btn-small" onClick={() => useTableStore.getState().setPicking(null)}>
         Done (Esc)

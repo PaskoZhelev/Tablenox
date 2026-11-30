@@ -28,7 +28,15 @@ function source() {
   const button: ButtonObject = {
     ...createObject('button', { center: { x: 0, y: 600 }, zIndex: 50 }),
     steps: [
-      { id: 's1', type: 'move', objectIds: [deck.id, 'elsewhere'], targetIds: [bag.id], deckMode: 'top', orientation: 'keep' },
+      {
+        id: 's1',
+        type: 'move',
+        objectIds: [deck.id, 'elsewhere'],
+        targetIds: [bag.id],
+        deckMode: 'top',
+        orientation: 'keep',
+        valueFrom: [deck.id, 'elsewhere'],
+      },
       { id: 's2', type: 'pick', objectIds: [deck.id], targetIds: [], orientation: 'keep', choose: 'edit', cards: { [deck.id]: [def.id] } },
     ],
   };
@@ -106,11 +114,11 @@ describe('copy and paste', () => {
     const { table, deck, def, bag, button } = source();
     const withDeck = pasteObjects(copyObjects(table.objects, [deck.id, button.id], NOW)!, tableOf(fixtureGame()), { x: 0, y: 0 });
     const [d, btn] = withDeck as [DeckObject, ButtonObject];
-    expect(btn.steps[0]).toMatchObject({ objectIds: [d.id], targetIds: [] });
+    expect(btn.steps[0]).toMatchObject({ objectIds: [d.id], targetIds: [], valueFrom: [d.id] });
     expect(btn.steps[1]).toMatchObject({ objectIds: [d.id], cards: { [d.id]: [d.initialCards[0].id] } });
     expect(btn.steps.map((s) => s.id)).not.toContain('s1');
     const [same] = pasteObjects(copyObjects(table.objects, [button.id], NOW)!, table, { x: 0, y: 0 }) as ButtonObject[];
-    expect(same.steps[0]).toMatchObject({ objectIds: [deck.id], targetIds: [bag.id] });
+    expect(same.steps[0]).toMatchObject({ objectIds: [deck.id], targetIds: [bag.id], valueFrom: [deck.id] });
     expect(same.steps[1]).toMatchObject({ cards: { [deck.id]: [def.id] } });
   });
 

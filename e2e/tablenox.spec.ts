@@ -2992,6 +2992,52 @@ test('automation sets a die to a face; holders can be circles or hexagons and wo
   expect(errors).toEqual([]);
 });
 
+test('automation: a step can use the value of objects on the table, e.g. add the dice just rolled to a counter', async ({ page }) => {
+  const errors = collectConsoleErrors(page);
+  await addSampleAndPlay(page);
+  await switchMode(page, 'edit');
+  await page.getByRole('button', { name: 'Add object' }).click();
+  await page.getByRole('menuitem', { name: 'Automation button' }).click();
+  await page.getByRole('button', { name: 'Properties panel' }).click();
+  await page
+    .getByRole('complementary', { name: 'Properties' })
+    .getByRole('button', { name: /^Automations/ })
+    .click();
+  const panel = page.getByRole('complementary', { name: 'Automations' });
+  const addStep = (type: string) =>
+    panel.getByRole('group', { name: 'Add a step' }).getByRole('button', { name: type, exact: true }).click();
+
+  await addStep('Roll or set dice');
+  await pickStepObject(page, panel, 'White die 1');
+  await pickStepObject(page, panel, 'White die 2');
+  await addStep('Change counter');
+  await pickStepObject(page, panel, 'Round');
+  await panel.getByLabel('Number').selectOption('table');
+  await expect(panel.getByLabel('Amount')).toHaveCount(0);
+  await pickStepObject(page, panel, 'White die 1', 'Pick values on table');
+  await pickStepObject(page, panel, 'White die 2', 'Pick values on table');
+  await expect(panel.getByRole('button', { name: 'Change Round by (value of White die 1 + White die 2)' })).toBeVisible();
+  const ids = [await obj<string>(page, 'White die 1', 'o.id'), await obj<string>(page, 'White die 2', 'o.id')];
+  await expect.poll(() => obj(page, 'Button', 'o.steps[1]')).toMatchObject({ type: 'counter', mode: 'add', valueFrom: ids });
+  // Back to a typed number: the picked objects are dropped.
+  await panel.getByLabel('Number').selectOption('typed');
+  await expect.poll(() => obj(page, 'Button', "'valueFrom' in o.steps[1]")).toBe(false);
+  await panel.getByLabel('Number').selectOption('table');
+  await pickStepObject(page, panel, 'White die 1', 'Pick values on table');
+  await pickStepObject(page, panel, 'White die 2', 'Pick values on table');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+
+  await switchMode(page, 'play');
+  await clickObject(page, 'Button');
+  await expect.poll(() => obj<number>(page, 'White die 1', 'o.rollCount')).toBe(1);
+  // The counter gets the faces the dice show after this run's roll.
+  const rolled = (await obj<number>(page, 'White die 1', 'o.value')) + (await obj<number>(page, 'White die 2', 'o.value'));
+  expect(await obj<number>(page, 'Round', 'o.value')).toBe(1 + rolled);
+  expect(errors).toEqual([]);
+});
+
 test('copy objects in one game and paste them into another (also after a reload)', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await addSampleAndPlay(page);

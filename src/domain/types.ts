@@ -327,7 +327,7 @@ export type DeckMoveMode = 'top' | 'bottom';
 export type RotateMode = 'by' | 'to';
 export type FlipMode = 'toggle' | 'faceUp' | 'faceDown' | 'random';
 export type SortBy = 'original' | 'name' | 'reverse';
-export type CounterMode = 'add' | 'set';
+export type CounterMode = 'add' | 'subtract' | 'set';
 
 interface StepBase {
   id: string;
@@ -335,8 +335,16 @@ interface StepBase {
   objectIds: ObjectId[];
 }
 
+/**
+ * Steps whose number can come from the table: when `valueFrom` is set (even empty), the number is the sum of these
+ * objects' values (`objectValue`) as they are when the step runs, after the earlier steps; missing = the typed number.
+ */
+interface ValueFrom {
+  valueFrom?: ObjectId[];
+}
+
 /** Moves objects (or cards out of holders/piles) onto one or more destination objects. */
-export interface MoveStep extends StepBase {
+export interface MoveStep extends StepBase, ValueFrom {
   type: 'move';
   /**
    * Holders, piles or any other objects the items are moved onto. With several, cards from holders/piles/bags
@@ -370,7 +378,7 @@ export interface RotateStep extends StepBase {
   degrees: number;
 }
 
-export interface FlipStep extends StepBase {
+export interface FlipStep extends StepBase, ValueFrom {
   type: 'flip';
   /** `random` = each card (or a holder/pile as a whole) is turned over or not at random. */
   mode: FlipMode;
@@ -412,7 +420,7 @@ export interface PickStep extends StepBase {
 export type RollMode = 'roll' | 'set';
 
 /** Rolls dice, or (`set`) turns them to a chosen face. A holder stands for the dice lying on it. */
-export interface RollStep extends StepBase {
+export interface RollStep extends StepBase, ValueFrom {
   type: 'roll';
   /** Missing means `roll`. */
   mode?: RollMode;
@@ -420,7 +428,7 @@ export interface RollStep extends StepBase {
   value?: number;
 }
 
-export interface CounterStep extends StepBase {
+export interface CounterStep extends StepBase, ValueFrom {
   type: 'counter';
   mode: CounterMode;
   amount: number;

@@ -115,6 +115,7 @@ function pasteStep(
 ): ButtonStep {
   const s = { ...structuredClone(step), id: newId(), objectIds: refs(step.objectIds) };
   if (s.type === 'move' || s.type === 'pick') s.targetIds = refs(s.targetIds);
+  if ((s.type === 'move' || s.type === 'flip' || s.type === 'roll' || s.type === 'counter') && s.valueFrom) s.valueFrom = refs(s.valueFrom);
   if (s.type === 'pick' && s.cards) {
     const cards: Record<ObjectId, string[]> = {};
     for (const [holder, list] of Object.entries(s.cards)) {

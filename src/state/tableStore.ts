@@ -41,8 +41,8 @@ export interface ContextMenuState {
 export interface PickingState {
   buttonId: string;
   stepId: string;
-  /** `objects`: the step's object list; `target`: a move step's destinations (both toggle). */
-  field: 'objects' | 'target';
+  /** `objects`: the step's object list; `target`: a move step's destinations; `value`: the objects its number comes from (all toggle). */
+  field: 'objects' | 'target' | 'value';
 }
 
 /** `barObjectId` value while the action bar is open for a multi-selection. */

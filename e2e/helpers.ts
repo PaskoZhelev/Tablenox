@@ -64,9 +64,10 @@ export async function clickObject(page: Page, name: string): Promise<{ x: number
 
 /**
  * Adds an object (found by name or id) to the open automation step's object list by clicking it on the table:
- * centres the camera on it (left of the automations panel), then Pick on table → click → Done picking.
+ * centres the camera on it (left of the automations panel), then Pick on table → click → Done picking. `toggle` is the
+ * pick button to use (e.g. "Pick values on table" for the objects a step's number comes from).
  */
-export async function pickStepObject(page: Page, panel: Locator, nameOrId: string): Promise<void> {
+export async function pickStepObject(page: Page, panel: Locator, nameOrId: string, toggle = 'Pick on table'): Promise<void> {
   const box = (await page.getByTestId('table-canvas').boundingBox())!;
   const p = await page.evaluate((key) => {
     const s = (
@@ -84,7 +85,7 @@ export async function pickStepObject(page: Page, panel: Locator, nameOrId: strin
     s.setCamera({ scale, x: target.x - (o.position.x + o.width / 2) * scale, y: target.y - (o.position.y + o.height / 2) * scale });
     return target;
   }, nameOrId);
-  await panel.getByRole('button', { name: 'Pick on table' }).click();
+  await panel.getByRole('button', { name: toggle, exact: true }).click();
   await page.mouse.click(box.x + p.x, box.y + p.y);
   await panel.getByRole('button', { name: 'Done picking' }).click();
 }

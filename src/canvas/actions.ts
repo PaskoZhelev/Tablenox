@@ -274,7 +274,13 @@ export function pickOnTable(ids: string[], how: 'toggle' | 'add'): void {
   });
   if (usable.length === 0) {
     const o = ids.length === 1 ? objects.find((x) => x.id === ids[0]) : undefined;
-    if (o && o.id !== button.id) toast(`A ${kindLabel(o).toLowerCase()} can't be used in a “${STEP_LABELS[step.type]}” step.`);
+    if (o && o.id !== button.id) {
+      toast(
+        picking.field === 'value'
+          ? `A ${kindLabel(o).toLowerCase()} has no number to use. Pick dice, counters, holders, piles, bags, token stacks or checkboxes.`
+          : `A ${kindLabel(o).toLowerCase()} can't be used in a “${STEP_LABELS[step.type]}” step.`,
+      );
+    }
     return;
   }
   const next = applyPick(step, picking.field, usable, how);

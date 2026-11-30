@@ -14,6 +14,7 @@ import {
   planButton,
   planButtonRun,
   presetPickCards,
+  objectValue,
   resolveTargets,
   withPickCards,
   withPickHolders,
@@ -554,7 +555,7 @@ describe('automation buttons', () => {
     const other = { ...createObject('deck', { center: { x: 3000, y: 0 }, zIndex: 70 }), id: 'other', name: 'Other', cards: [] };
     const twin = { ...token, id: 'twin', count: 3, position: { x: 4000, y: 0 }, zIndex: 72 };
     const move = step<MoveStep>('move', [token.id], { targetIds: [holder.id] });
-    const btn = { ...button, steps: [move] };
+    const btn = { ...button, steps: [move, step('counter', [], { valueFrom: [token.id] })] };
     let s: TableState = {
       ...state,
       objects: [...state.objects.filter((o) => o.id !== token.id && o.id !== button.id), token, other, twin, btn],
@@ -576,6 +577,7 @@ describe('automation buttons', () => {
     s = applyCommand(s, { type: 'MergeTokens', id: token.id, targetId: 'twin' });
     expect(get(s, token.id)).toBeUndefined();
     expect(stepIds(s)).toEqual(['twin']);
+    expect(get<ButtonObject>(s, btn.id).steps[1]).toMatchObject({ valueFrom: ['twin'] });
     s = run(s, get<ButtonObject>(s, btn.id));
     expect(get<TokenObject>(s, 'twin')).toMatchObject({ count: 15, holderId: holder.id });
   });
@@ -603,6 +605,55 @@ describe('automation buttons', () => {
     });
     expect(get<DeckObject>(next, holder.id).cards).toHaveLength(2);
     expect(get<DeckObject>(next, holder.id).cards.every((c) => c.faceUp)).toBe(true);
+  });
+
+  it("takes a step's number from objects on the table, as earlier steps left them", () => {
+    const { state, button, deck, holder, die, counter } = setup();
+    const s0 = { ...state, objects: state.objects.map((o) => (o.id === counter.id ? { ...counter, value: 1 } : o)) };
+    // Roll the die, then deal that many cards: the Move uses the new face, not the one the die showed before.
+    for (const seed of [1, 2, 3]) {
+      const s = run(
+        s0,
+        { ...button, steps: [step('roll', [die.id]), step('move', [deck.id], { targetIds: [holder.id], valueFrom: [die.id] })] },
+        seed,
+      );
+      const rolled = Math.min(get<DieObject>(s, die.id).value, 5);
+      expect(get<DeckObject>(s, holder.id).cards).toHaveLength(rolled);
+      expect(get<DeckObject>(s, deck.id).cards).toHaveLength(5 - rolled);
+    }
+    // Several objects add up; a holder counts its cards. Subtract lowers by the value.
+    const add = run(s0, { ...button, steps: [step('counter', [counter.id], { mode: 'add', valueFrom: [deck.id, counter.id] })] });
+    expect(get<CounterObject>(add, counter.id).value).toBe(7);
+    const lower = run(add, { ...button, steps: [step('counter', [counter.id], { mode: 'subtract', amount: 4 })] });
+    expect(get<CounterObject>(lower, counter.id).value).toBe(3);
+    // Set a die to the counter's value; flip as many cards as the counter says.
+    const set = run(lower, { ...button, steps: [step('roll', [die.id], { mode: 'set', valueFrom: [counter.id] })] });
+    expect(get<DieObject>(set, die.id).value).toBe(3);
+    const flipped = run(lower, { ...button, steps: [step('flip', [deck.id], { mode: 'faceUp', valueFrom: [counter.id] })] });
+    expect(get<DeckObject>(flipped, deck.id).cards.map((c) => !!c.faceUp)).toEqual([true, true, true, false, false]);
+    // Nothing picked yet (or a value of 0) moves nothing, rather than everything.
+    expect(planButton(s0, { ...button, steps: [step('move', [deck.id], { targetIds: [holder.id], valueFrom: [] })] })).toBeNull();
+  });
+
+  it('reads the value of each kind of object', () => {
+    const { state, die, deck, counter } = setup();
+    const token = { ...byKind<TokenObject>(state, 'token'), count: 4 };
+    const bag = { ...byKind<BagObject>(state, 'bag'), items: [{ ...token, count: 3 }, { ...die }] };
+    const box = { ...createObject('checkbox', { center: { x: 0, y: 0 }, zIndex: 1 }), checked: true };
+    const faces = [
+      { id: 'a', label: 'x' },
+      { id: 'b', label: ' -2 ' },
+    ];
+    expect(objectValue({ ...die, value: 4 })).toBe(4);
+    expect(objectValue({ ...die, faces, value: 1 })).toBe(1);
+    expect(objectValue({ ...die, faces, value: 2 })).toBe(-2);
+    expect(objectValue({ ...counter, value: 7 })).toBe(7);
+    expect(objectValue(deck)).toBe(5);
+    expect(objectValue(token)).toBe(4);
+    expect(objectValue(bag)).toBe(4);
+    expect(objectValue(box)).toBe(1);
+    expect(objectValue({ ...box, checked: false })).toBe(0);
+    expect(objectValue(byKind(state, 'label'))).toBe(0);
   });
 
   it('plans one deterministic batch command (random values and new ids are decided while planning)', () => {
@@ -634,6 +685,14 @@ describe('automation buttons', () => {
     );
     expect(describeStep(state, step('roll', []))).toBe('Roll nothing selected');
     expect(describeStep(state, step('roll', [], { mode: 'set', value: 3 }))).toBe('Set nothing selected to face 3');
+    const die = byKind<DieObject>(state, 'die');
+    expect(describeStep(state, step('move', [deck.id], { targetIds: [holder.id], valueFrom: [die.id] }))).toBe(
+      `Move top (value of ${die.name}) cards of ${deck.name} to ${holder.name}`,
+    );
+    expect(describeStep(state, step('counter', [], { mode: 'subtract', amount: 2, valueFrom: [die.id, deck.id] }))).toBe(
+      `Lower nothing selected by (value of ${die.name} + ${deck.name})`,
+    );
+    expect(describeStep(state, step('flip', [deck.id], { valueFrom: [] }))).toBe(`Flip first (no value picked) cards of ${deck.name}`);
   });
 });
 
@@ -683,6 +742,22 @@ describe('picking step objects on the table', () => {
     expect(canPick(step('move', []), 'target', byKind(state, 'token'), button.id)).toBe(true);
     expect(canPick(roll, 'target', die, button.id)).toBe(false);
   });
+
+  it('picks the objects a step takes its number from: only objects with a value, for steps with a number', () => {
+    const { state, button, die, holder, card } = setup();
+    const move = step<MoveStep>('move', []);
+    expect(canPick(move, 'value', die, button.id)).toBe(true);
+    expect(canPick(move, 'value', holder, button.id)).toBe(true);
+    expect(canPick(move, 'value', card, button.id)).toBe(false);
+    expect(canPick(move, 'value', byKind(state, 'label'), button.id)).toBe(false);
+    expect(canPick(step('shuffle', []), 'value', die, button.id)).toBe(false);
+    const picked = applyPick(move, 'value', [die.id], 'toggle');
+    expect(picked).toMatchObject({ valueFrom: [die.id], objectIds: [] });
+    expect(pickedIds(picked, 'value')).toEqual([die.id]);
+    expect(applyPick(picked, 'value', [die.id], 'toggle')).toMatchObject({ valueFrom: [] });
+    const shuffle = step('shuffle', []);
+    expect(applyPick(shuffle, 'value', [die.id], 'toggle')).toBe(shuffle);
+  });
 });
 
 describe('button persistence', () => {
@@ -696,6 +771,10 @@ describe('button persistence', () => {
       step('pick', ['d', 'e'], { choose: 'run' }),
       step('pick', ['d'], { cards: { d: ['c1', 'c2'] } }),
       step('counter', ['c'], { mode: 'set', amount: 3 }),
+      step('counter', ['c'], { mode: 'subtract', amount: 1, valueFrom: ['x', 'y'] }),
+      step('move', ['d'], { targetIds: ['h'], valueFrom: [] }),
+      step('flip', ['d'], { valueFrom: ['x'] }),
+      step('roll', ['x'], { mode: 'set', value: 1, valueFrom: ['c'] }),
     );
     const sized = { ...button, fontSize: 30 };
     const game = { ...fixtureGame(), objects: [...state.objects.filter((o) => o.id !== button.id), sized] };

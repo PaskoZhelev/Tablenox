@@ -354,3 +354,17 @@ A single click only selects, so dice can be dragged without accidental rolls. Ro
 - **Where.** A piece in a stack gets *Shuffle stack*, one in a spread *Shuffle pieces* (`S` for both); a holder's *Shuffle* (`shuffleHolderCommand`) shuffles its cards and its pieces and is offered when either has something to shuffle; an automation Shuffle step on a holder shuffles its pieces too. A free-zone holder's pieces lie where they were put and are not shuffled.
 
 **Consequences:** a deck whose snap option is off can't be refilled by dropping cards on it; turn the option back on (the default) for that. Identical tokens stay one `TokenObject`, so a stack's count moves as a unit in a shuffle.
+
+## ADR-0039: automation steps can take their number from the table
+
+**Context:** every automation step's number was typed in (a Move's count, a Counter's amount, a Roll step's face), so a button could not use what an earlier step produced: "roll a die, then deal that many cards" or "add the roll to the score" were impossible, although later steps already act on the table as earlier steps left it.
+
+**Decision:**
+
+- **`valueFrom?: ObjectId[]`** on the steps with a number (Move and Flip `count`, Roll `set` face, Counter `amount`; `ValueStep` / `takesValue` in `domain/buttons.ts`). When set (even empty), the number is the sum of these objects' `objectValue` as `plan.state` has them when the step starts, i.e. after the earlier steps; missing = the typed number. A Move / Flip count taken from the table is rounded and at least 0 (0 or nothing picked moves / flips nothing, never "all").
+- **`objectValue`**: a die's face (a custom face's label when it is a number, otherwise its position), a counter's value, the cards in a holder / pile, the pieces in a bag (`bagCount`), the tokens in a stack, 1 / 0 for a checkbox. Other kinds can't be picked (`hasValue`).
+- **Editor:** a *Number* choice (*Typed in* / *Value of objects on the table*) replaces the number field with a third pick field (`PickField` / `PickingState.field` `value`, button *Pick values on table*); switching back removes `valueFrom` and ends that pick mode. Summaries show e.g. *(value of White die 1 + White die 2)*.
+- **References:** `withRefsMoved` (token merges) and `pasteStep` remap `valueFrom` like `objectIds` / `targetIds`.
+- **Counter `subtract` mode**, since a picked value can't be typed negative ("lose HP = the roll").
+
+**Consequences:** no variables or conditions yet; a hidden counter can act as one (copy a value into it with *Set to* + value, read it later). Future `if` / `repeat` steps can reuse `objectValue` / `sumOfValues` for their conditions and counts.

@@ -29,6 +29,7 @@ import {
   type BagObject,
   type BoardObject,
   type ButtonObject,
+  type ButtonStep,
   type CardDef,
   type CardObject,
   type CheckboxObject,
@@ -516,21 +517,25 @@ function bagDraw(state: TableState, cmd: Extract<Command, { type: 'BagDraw' }>):
 
 /**
  * `o` with references to object `from` (which goes away, e.g. merged into another token stack) pointing at `to`:
- * automation steps' objects / destinations and a token's source stack. Same object when nothing refers to it.
+ * automation steps' objects / destinations / value sources and a token's source stack. Same object when nothing refers to it.
  */
 function withRefsMoved(o: TabletopObject, from: string, to: string): TabletopObject {
   if (o.kind === 'token' && o.sourceId === from) {
     const { sourceId: _source, ...rest } = o;
     return o.id === to ? rest : { ...o, sourceId: to };
   }
-  if (o.kind !== 'button' || !o.steps.some((s) => s.objectIds.includes(from) || ('targetIds' in s && s.targetIds.includes(from)))) return o;
+  const refers = (s: ButtonStep) =>
+    s.objectIds.includes(from) || ('targetIds' in s && s.targetIds.includes(from)) || ('valueFrom' in s && !!s.valueFrom?.includes(from));
+  if (o.kind !== 'button' || !o.steps.some(refers)) return o;
   const swap = (ids: string[]) => (ids.includes(from) ? [...new Set(ids.map((id) => (id === from ? to : id)))] : ids);
   return {
     ...o,
     steps: o.steps.map((s) => {
-      const objectIds = swap(s.objectIds);
-      const moved = objectIds === s.objectIds ? s : { ...s, objectIds };
-      return 'targetIds' in moved ? { ...moved, targetIds: swap(moved.targetIds) } : moved;
+      if (!refers(s)) return s;
+      const moved = { ...s, objectIds: swap(s.objectIds) };
+      if ('targetIds' in moved) moved.targetIds = swap(moved.targetIds);
+      if ('valueFrom' in moved && moved.valueFrom) moved.valueFrom = swap(moved.valueFrom);
+      return moved;
     }),
   };
 }

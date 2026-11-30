@@ -45,6 +45,7 @@ export const cardDefSchema = z.object({
 });
 
 const objectIds = z.array(id).max(500);
+const valueFrom = objectIds.optional();
 
 export const stepSchema = z.discriminatedUnion('type', [
   z.object({
@@ -54,6 +55,7 @@ export const stepSchema = z.discriminatedUnion('type', [
     targetIds: objectIds,
     deckMode: z.enum(['top', 'bottom']),
     count: z.number().int().positive().max(5000).optional(),
+    valueFrom,
     orientation: z.enum(['keep', 'faceUp', 'faceDown']),
   }),
   z.object({
@@ -71,6 +73,7 @@ export const stepSchema = z.discriminatedUnion('type', [
     type: z.literal('flip'),
     mode: z.enum(['toggle', 'faceUp', 'faceDown', 'random']),
     count: z.number().int().positive().max(5000).optional(),
+    valueFrom,
   }),
   z.object({ id, objectIds, type: z.literal('shuffle') }),
   z.object({ id, objectIds, type: z.literal('sort'), by: z.enum(['original', 'name', 'reverse']) }),
@@ -89,8 +92,9 @@ export const stepSchema = z.discriminatedUnion('type', [
     type: z.literal('roll'),
     mode: z.enum(['roll', 'set']).optional(),
     value: z.number().int().min(1).max(1000).optional(),
+    valueFrom,
   }),
-  z.object({ id, objectIds, type: z.literal('counter'), mode: z.enum(['add', 'set']), amount: finite }),
+  z.object({ id, objectIds, type: z.literal('counter'), mode: z.enum(['add', 'subtract', 'set']), amount: finite, valueFrom }),
   z.object({ id, objectIds, type: z.literal('check'), mode: z.enum(['toggle', 'check', 'uncheck']) }),
   z.object({ id, objectIds, type: z.literal('timer'), mode: z.enum(['start', 'pause', 'toggle', 'reset', 'restart']) }),
 ]);
