@@ -4,7 +4,7 @@ import Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import type { Box as TransformBox } from 'konva/lib/shapes/Transformer';
 import { Circle, Layer, Line, Rect, Stage, Transformer } from 'react-konva';
-import { anchorStroke, simplifyPoints, straightLinePoints, strokeHitAt, textHitAt } from '../domain/annotations';
+import { anchorStroke, cutStrokeAt, simplifyPoints, straightLinePoints, strokeHitAt, textHitAt } from '../domain/annotations';
 import { panBy, pinchBy, screenToWorld, worldToScreen, zoomBy, type PinchPoint } from '../domain/camera';
 import { newId } from '../domain/ids';
 import {
@@ -21,7 +21,7 @@ import {
 } from '../domain/objects';
 import { objectBounds, snapToGrid } from '../domain/geometry';
 import { stampStroke } from '../domain/stamps';
-import type { DeckObject, TabletopObject, Vec2 } from '../domain/types';
+import type { DeckObject, InkStroke, TabletopObject, Vec2 } from '../domain/types';
 import { AnnotationLayer } from '../drawing/AnnotationLayer';
 import { focusTextEditor, startEditingText } from '../drawing/textEditing';
 import { TextEditorOverlay } from '../drawing/TextEditorOverlay';
@@ -67,7 +67,7 @@ type Gesture =
       pick?: boolean;
     }
   | { kind: 'pen'; points: number[]; straight: boolean }
-  | { kind: 'erase'; strokeIds: Set<string>; textIds: Set<string> }
+  | { kind: 'erase'; strokeIds: Set<string>; textIds: Set<string>; partial: boolean; pieces: Map<string, InkStroke[]>; last?: Vec2 }
   | { kind: 'deck'; deckId: string; start: Vec2; index: number | 'all'; badgeGrab?: Vec2 }
   /** Play mode: a press on a bag; dragging draws a random piece out of it. */
   | { kind: 'bag'; id: string; start: Vec2 }
@@ -79,7 +79,7 @@ type Gesture =
   | { kind: 'group'; id: string; start: Vec2 };
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
-const setHiddenIds = (ids: ReadonlySet<string>) => useTableStore.getState().setErasingIds(ids);
+const setHiddenIds = (ids: ReadonlySet<string>, pieces?: readonly InkStroke[]) => useTableStore.getState().setErasingIds(ids, pieces);
 const KEEP_RATIO_KINDS = new Set(['board', 'image', 'card', 'token', 'die']);
 const CLICK_SLOP = 4;
 const DECK_DRAG_SLOP = 6;
@@ -152,6 +152,7 @@ export function TableCanvas() {
   const pendingDragId = useRef<string | null>(null);
   const swallowClick = useRef(false);
   const hiddenIds = useTableStore((s) => s.erasingIds);
+  const erasePieces = useTableStore((s) => s.erasePieces);
   const [panning, setPanning] = useState(false);
 
   const viewport = useTableStore((s) => s.viewport);
@@ -375,7 +376,12 @@ export function TableCanvas() {
       }
       case 'erase':
         if (g.strokeIds.size || g.textIds.size) {
-          s.dispatch({ type: 'EraseAnnotations', strokeIds: [...g.strokeIds], textIds: [...g.textIds] });
+          s.dispatch({
+            type: 'EraseAnnotations',
+            strokeIds: [...g.strokeIds],
+            textIds: [...g.textIds],
+            ...(g.partial ? { pieces: Object.fromEntries(g.pieces) } : {}),
+          });
         }
         setHiddenIds(EMPTY_SET);
         break;
@@ -433,20 +439,42 @@ export function TableCanvas() {
     const radius = s.eraserRadius / s.camera.scale;
     const ann = currentTable().annotations;
     const objects = currentTable().objects;
+    // The partial eraser cuts along the path since the last pointer move, so a fast drag leaves no ink between.
+    const from = g.partial && g.last ? g.last : world;
+    g.last = world;
+    const samples = Math.max(1, Math.ceil(Math.hypot(world.x - from.x, world.y - from.y) / (radius / 2)));
     let changed = false;
-    for (const st of ann.strokes) {
-      if (!g.strokeIds.has(st.id) && strokeHitAt(objects, st, world, radius)) {
+    for (let i = 1; i <= samples; i++) {
+      const p = { x: from.x + ((world.x - from.x) * i) / samples, y: from.y + ((world.y - from.y) * i) / samples };
+      for (const st of ann.strokes) {
+        if (!g.partial) {
+          if (!g.strokeIds.has(st.id) && strokeHitAt(objects, st, p, radius)) {
+            g.strokeIds.add(st.id);
+            changed = true;
+          }
+          continue;
+        }
+        const current = g.pieces.get(st.id) ?? [st];
+        if (current.length === 0) continue;
+        let cut = false;
+        const next = current.flatMap((piece) => {
+          const left = cutStrokeAt(objects, piece, p, radius, newId);
+          if (left.length !== 1 || left[0] !== piece) cut = true;
+          return left;
+        });
+        if (!cut) continue;
+        g.pieces.set(st.id, next);
         g.strokeIds.add(st.id);
         changed = true;
       }
-    }
-    for (const t of ann.text) {
-      if (!g.textIds.has(t.id) && textHitAt(objects, t, world, radius)) {
-        g.textIds.add(t.id);
-        changed = true;
+      for (const t of ann.text) {
+        if (!g.textIds.has(t.id) && textHitAt(objects, t, p, radius)) {
+          g.textIds.add(t.id);
+          changed = true;
+        }
       }
     }
-    if (changed) setHiddenIds(new Set([...g.strokeIds, ...g.textIds]));
+    if (changed) setHiddenIds(new Set([...g.strokeIds, ...g.textIds]), g.partial ? [...g.pieces.values()].flat() : undefined);
   };
 
   const onPointerDown = (e: KonvaEventObject<PointerEvent>) => {
@@ -490,7 +518,13 @@ export function TableCanvas() {
         liveLineRef.current?.getLayer()?.batchDraw();
         return;
       case 'eraser': {
-        const g: Gesture = { kind: 'erase', strokeIds: new Set(), textIds: new Set() };
+        const g: Gesture = {
+          kind: 'erase',
+          strokeIds: new Set(),
+          textIds: new Set(),
+          partial: s.eraserMode === 'partial',
+          pieces: new Map(),
+        };
         gesture.current = g;
         eraseAt(world, g);
         return;
@@ -1122,6 +1156,7 @@ export function TableCanvas() {
             <AnnotationLayer
               annotations={annotations}
               hiddenIds={hiddenIds}
+              pieces={erasePieces}
               editingId={editingId}
               textDraggable={tool === 'select' && !spaceHeld && !picking}
             />

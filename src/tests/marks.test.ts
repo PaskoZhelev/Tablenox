@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   anchorStroke,
+  cutStroke,
+  cutStrokeAt,
   followResizedSheets,
   localToWorld,
   markAnchorAt,
@@ -152,5 +154,58 @@ describe('snap to grid', () => {
     const p = snapPosition({ width: 60, height: 40, rotation: 90 }, { x: 37, y: 74 }, 25);
     expect(p.x + 10).toBeCloseTo(50);
     expect(p.y - 10).toBeCloseTo(75);
+  });
+});
+
+describe('partial eraser', () => {
+  const line = (points: number[], over: Partial<InkStroke> = {}): InkStroke => ({
+    id: 'k',
+    points,
+    color: '#000',
+    width: 2,
+    opacity: 1,
+    ...over,
+  });
+  let n = 0;
+  const ids = () => `p${++n}`;
+
+  it('cuts a stroke at the edge of the eraser into the pieces on either side', () => {
+    const st = line([0, 0, 100, 0], { straight: true });
+    // Radius 9 + half the width 1 = 10 either side of x = 50.
+    const pieces = cutStroke(st, { x: 50, y: 0 }, 9, ids);
+    expect(pieces.map((p) => p.points)).toEqual([
+      [0, 0, 40, 0],
+      [60, 0, 100, 0],
+    ]);
+    expect(pieces.every((p) => p.straight && p.color === '#000' && p.id !== st.id)).toBe(true);
+    // Across a corner of a polyline: both pieces keep their other points.
+    const corner = cutStroke(line([0, 0, 50, 0, 50, 50]), { x: 50, y: 0 }, 9, ids);
+    expect(corner.map((p) => p.points)).toEqual([
+      [0, 0, 40, 0],
+      [50, 10, 50, 50],
+    ]);
+  });
+
+  it('trims an end, erases what lies all inside, and returns the stroke itself when missed', () => {
+    const st = line([0, 0, 100, 0]);
+    expect(cutStroke(st, { x: 0, y: 0 }, 9, ids).map((p) => p.points)).toEqual([[10, 0, 100, 0]]);
+    expect(cutStroke(st, { x: 50, y: 0 }, 200, ids)).toEqual([]);
+    expect(cutStroke(st, { x: 50, y: 30 }, 9, ids)).toEqual([st]);
+    expect(cutStroke(st, { x: 50, y: 30 }, 9, ids)[0]).toBe(st);
+    const dot = line([5, 5]);
+    expect(cutStroke(dot, { x: 5, y: 8 }, 3, ids)).toEqual([]);
+    expect(cutStroke(dot, { x: 50, y: 50 }, 3, ids)[0]).toBe(dot);
+  });
+
+  it('cuts marks on a sheet where they show, in the sheet’s coordinates', () => {
+    const s = sheet({ id: 's', position: { x: 500, y: 300 } });
+    const mark = line([0, 10, 100, 10], { objectId: 's' });
+    const pieces = cutStrokeAt([s], mark, { x: 550, y: 310 }, 9, ids);
+    expect(pieces.map((p) => [p.objectId, p.points])).toEqual([
+      ['s', [0, 10, 40, 10]],
+      ['s', [60, 10, 100, 10]],
+    ]);
+    // Its sheet isn't on the table: left alone.
+    expect(cutStrokeAt([], mark, { x: 50, y: 10 }, 9, ids)).toEqual([mark]);
   });
 });

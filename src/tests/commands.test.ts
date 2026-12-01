@@ -165,6 +165,22 @@ describe('commands', () => {
     expect(s.annotations.strokes.map((x) => x.id)).toEqual(['b']);
   });
 
+  it('partial erase puts the pieces where the stroke was; replaying it is a no-op', () => {
+    let s = tableOf(fixtureGame());
+    for (const st of [stroke('a', [0, 0, 10, 0]), stroke('b', [0, 5, 10, 5]), stroke('c', [0, 9, 10, 9])]) {
+      s = applyCommand(s, { type: 'AddStroke', stroke: st });
+    }
+    const cmd: Command = {
+      type: 'EraseAnnotations',
+      strokeIds: ['b'],
+      textIds: [],
+      pieces: { b: [stroke('b1', [0, 5, 3, 5]), stroke('b2', [7, 5, 10, 5])] },
+    };
+    s = applyCommand(s, cmd);
+    expect(s.annotations.strokes.map((x) => x.id)).toEqual(['a', 'b1', 'b2', 'c']);
+    expect(applyCommand(s, cmd)).toBe(s);
+  });
+
   it('edits and deletes text annotations', () => {
     let s = tableOf(fixtureGame());
     s = applyCommand(s, {

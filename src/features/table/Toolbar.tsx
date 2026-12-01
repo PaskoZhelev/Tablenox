@@ -107,6 +107,8 @@ function ToolOptions({ onClose }: { onClose: () => void }) {
   const setStamp = useTableStore((s) => s.setStamp);
   const eraserRadius = useTableStore((s) => s.eraserRadius);
   const setEraserRadius = useTableStore((s) => s.setEraserRadius);
+  const eraserMode = useTableStore((s) => s.eraserMode);
+  const setEraserMode = useTableStore((s) => s.setEraserMode);
   if (tool !== 'pen' && tool !== 'text' && tool !== 'eraser' && tool !== 'stamp') return null;
   const close = (
     <button
@@ -124,6 +126,26 @@ function ToolOptions({ onClose }: { onClose: () => void }) {
     return (
       <div className="tool-options" aria-label="Eraser options">
         {close}
+        <div className="swatches" role="group" aria-label="Eraser mode">
+          <button
+            type="button"
+            className={`chip ${eraserMode === 'whole' ? 'is-active' : ''}`}
+            aria-pressed={eraserMode === 'whole'}
+            title="Erase every stroke the eraser touches, whole"
+            onClick={() => setEraserMode('whole')}
+          >
+            Whole strokes
+          </button>
+          <button
+            type="button"
+            className={`chip ${eraserMode === 'partial' ? 'is-active' : ''}`}
+            aria-pressed={eraserMode === 'partial'}
+            title="Erase only where the eraser goes, cutting strokes there (text is still erased whole)"
+            onClick={() => setEraserMode('partial')}
+          >
+            Partial
+          </button>
+        </div>
         <label className="inline-range">
           <span>Size</span>
           <input type="range" min={4} max={40} value={eraserRadius} onChange={(e) => setEraserRadius(Number(e.target.value))} />

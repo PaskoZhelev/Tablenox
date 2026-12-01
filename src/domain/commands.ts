@@ -159,7 +159,11 @@ export type Command =
   /** Stops a timer and sets it back to the start. */
   | { type: 'ResetTimer'; id: string }
   | { type: 'AddStroke'; stroke: InkStroke }
-  | { type: 'EraseAnnotations'; strokeIds: string[]; textIds: string[] }
+  /**
+   * Removes strokes and text. `pieces` (partial eraser): what is left of an erased stroke, by its id, put where it
+   * was in the drawing order (missing = the whole stroke goes).
+   */
+  | { type: 'EraseAnnotations'; strokeIds: string[]; textIds: string[]; pieces?: Record<string, InkStroke[]> }
   | { type: 'AddTextAnnotation'; annotation: TextAnnotation }
   | { type: 'EditTextAnnotation'; id: string; patch: Partial<Omit<TextAnnotation, 'id'>> }
   | { type: 'ClearAnnotations' }
@@ -974,9 +978,11 @@ function applyOne(state: TableState, cmd: Command): TableState {
     case 'EraseAnnotations': {
       const sIds = new Set(cmd.strokeIds);
       const tIds = new Set(cmd.textIds);
-      const strokes = state.annotations.strokes.filter((s) => !sIds.has(s.id));
+      const before = state.annotations.strokes;
+      const erased = before.reduce((n, s) => n + (sIds.has(s.id) ? 1 : 0), 0);
       const text = state.annotations.text.filter((t) => !tIds.has(t.id));
-      if (strokes.length === state.annotations.strokes.length && text.length === state.annotations.text.length) return state;
+      if (erased === 0 && text.length === state.annotations.text.length) return state;
+      const strokes = erased ? before.flatMap((s) => (sIds.has(s.id) ? (cmd.pieces?.[s.id] ?? []) : [s])) : before;
       return { ...state, annotations: { strokes, text } };
     }
 

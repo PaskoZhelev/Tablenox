@@ -3,12 +3,13 @@ import { applyCommand, type Command } from '../domain/commands';
 import { DEFAULT_CAMERA } from '../domain/camera';
 import { createHistory, pushHistory, redoHistory, undoHistory, type History } from '../domain/history';
 import { emptyTable } from '../domain/game';
-import type { CameraState, Mode, TableState, Vec2 } from '../domain/types';
+import type { CameraState, InkStroke, Mode, TableState, Vec2 } from '../domain/types';
 import type { SaveStatus } from '../persistence/autosave';
 import { clampGridSize, DEFAULT_GRID_SIZE } from '../domain/geometry';
 import { DEFAULT_STAMP_SIZE, type StampShape } from '../domain/stamps';
 
 export type Tool = 'select' | 'pan' | 'pen' | 'eraser' | 'text' | 'stamp';
+export type EraserMode = 'whole' | 'partial';
 
 export interface DocMeta {
   id: string;
@@ -140,8 +141,12 @@ export interface TableStoreState {
   textStyle: { color: string; fontSize: number };
   stamp: { shape: StampShape; color: string; size: number };
   eraserRadius: number;
+  /** `whole` erases every stroke it touches; `partial` cuts strokes at the eraser, leaving the rest. */
+  eraserMode: EraserMode;
   /** Marks the eraser is going over (hidden until the stroke ends and erases them). */
   erasingIds: ReadonlySet<string>;
+  /** Partial eraser: what is left of the hidden strokes, shown until the stroke ends. */
+  erasePieces: readonly InkStroke[];
   ui: UiPrefs;
   editingText: TextEditing | null;
   /** Object currently being dragged (hides the selection action bar). */
@@ -208,7 +213,9 @@ export interface TableStoreActions {
   setTextStyle(p: Partial<TableStoreState['textStyle']>): void;
   setStamp(p: Partial<TableStoreState['stamp']>): void;
   setEraserRadius(r: number): void;
-  setErasingIds(ids: ReadonlySet<string>): void;
+  setEraserMode(mode: EraserMode): void;
+  /** Hides the marks `ids` while erasing and shows `pieces` (partial eraser) in their place. */
+  setErasingIds(ids: ReadonlySet<string>, pieces?: readonly InkStroke[]): void;
   setUi(p: Partial<UiPrefs>): void;
   setEditingText(t: TextEditing | null): void;
   setDragging(id: string | null): void;
@@ -237,6 +244,7 @@ export type TableStore = TableStoreState & TableStoreActions;
 const COALESCE_WINDOW_MS = 1200;
 
 const EMPTY_IDS: ReadonlySet<string> = new Set();
+const NO_STROKES: readonly InkStroke[] = [];
 
 /** Ids of the holders / piles / bags / pieces a command shuffles (also inside batches). */
 export function shuffledBy(cmd: Command): string[] {
@@ -257,6 +265,7 @@ const transient = {
   magnifierHeld: false,
   editingText: null,
   erasingIds: EMPTY_IDS,
+  erasePieces: NO_STROKES,
   draggingId: null,
   stackGrab: false,
   barObjectId: null,
@@ -297,6 +306,7 @@ export const useTableStore = create<TableStore>()((set, get) => ({
   textStyle: { color: '#1f4fd1', fontSize: 28 },
   stamp: { shape: 'check', color: '#1f4fd1', size: DEFAULT_STAMP_SIZE },
   eraserRadius: 10,
+  eraserMode: 'whole' as EraserMode,
   ui: loadUiPrefs(),
 
   load(doc, table, camera) {
@@ -439,8 +449,12 @@ export const useTableStore = create<TableStore>()((set, get) => ({
     set({ eraserRadius });
   },
 
-  setErasingIds(erasingIds) {
-    if (get().erasingIds !== erasingIds) set({ erasingIds });
+  setEraserMode(eraserMode) {
+    set({ eraserMode });
+  },
+
+  setErasingIds(erasingIds, erasePieces = NO_STROKES) {
+    if (get().erasingIds !== erasingIds || get().erasePieces !== erasePieces) set({ erasingIds, erasePieces });
   },
 
   setUi(p) {

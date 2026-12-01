@@ -154,6 +154,75 @@ export function textHitAt(objects: readonly TabletopObject[], t: TextAnnotation,
   return textHit(t, anchor ? worldToLocal(anchor, p) : p, radius);
 }
 
+/**
+ * Partial eraser: `stroke` with what lies within `radius` (plus half its width) of `p` (in the stroke's own
+ * coordinates) cut away. Returns the pieces left (`[]` = all of it erased; pieces get ids from `makeId`), or
+ * `[stroke]` itself when the eraser misses it. Segments are cut where they cross the eraser's circle.
+ */
+export function cutStroke(stroke: InkStroke, p: Vec2, radius: number, makeId: () => string): InkStroke[] {
+  const r = radius + stroke.width / 2;
+  const pts = stroke.points;
+  const inside = (x: number, y: number) => Math.hypot(x - p.x, y - p.y) <= r;
+  if (pts.length === 2) return inside(pts[0], pts[1]) ? [] : [stroke];
+  const pieces: number[][] = [];
+  let cut = inside(pts[0], pts[1]);
+  let current: number[] = cut ? [] : [pts[0], pts[1]];
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    const ax = pts[i];
+    const ay = pts[i + 1];
+    const bx = pts[i + 2];
+    const by = pts[i + 3];
+    const dx = bx - ax;
+    const dy = by - ay;
+    const fx = ax - p.x;
+    const fy = ay - p.y;
+    // Where the segment a + t·(b − a), t in [0, 1], is inside the circle.
+    const a = dx * dx + dy * dy;
+    const c = fx * fx + fy * fy - r * r;
+    let hit: [number, number] | null = null;
+    if (a === 0) {
+      if (c <= 0) hit = [0, 1];
+    } else {
+      const b = 2 * (fx * dx + fy * dy);
+      const disc = b * b - 4 * a * c;
+      if (disc >= 0) {
+        const s = Math.sqrt(disc);
+        const t0 = (-b - s) / (2 * a);
+        const t1 = (-b + s) / (2 * a);
+        if (t1 >= 0 && t0 <= 1) hit = [Math.max(0, t0), Math.min(1, t1)];
+      }
+    }
+    if (!hit) {
+      if (current.length === 0) current.push(ax, ay);
+      current.push(bx, by);
+      continue;
+    }
+    cut = true;
+    if (hit[0] > 0) {
+      if (current.length === 0) current.push(ax, ay);
+      current.push(ax + dx * hit[0], ay + dy * hit[0]);
+    }
+    if (current.length >= 4) pieces.push(current);
+    current = hit[1] < 1 ? [ax + dx * hit[1], ay + dy * hit[1], bx, by] : [];
+  }
+  if (current.length >= 4) pieces.push(current);
+  if (!cut) return [stroke];
+  return pieces.map((points) => ({ ...stroke, id: makeId(), points: points.map(round2) }));
+}
+
+/** Partial eraser at world point `p` on any stroke (see `cutStroke`); `[stroke]` when its sheet isn't on the table. */
+export function cutStrokeAt(
+  objects: readonly TabletopObject[],
+  stroke: InkStroke,
+  p: Vec2,
+  radius: number,
+  makeId: () => string,
+): InkStroke[] {
+  const anchor = markAnchor(objects, stroke);
+  if (anchor === null) return [stroke];
+  return cutStroke(stroke, anchor ? worldToLocal(anchor, p) : p, radius, makeId);
+}
+
 function hasAnchoredMarks(a: Annotations): boolean {
   return a.strokes.some((s) => s.objectId) || a.text.some((t) => t.objectId);
 }

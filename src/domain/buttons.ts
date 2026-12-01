@@ -90,6 +90,7 @@ export const STEP_TYPES: StepType[] = [
   'check',
   'timer',
   'message',
+  'click',
   'if',
   'repeat',
 ];
@@ -107,6 +108,7 @@ export const STEP_LABELS: Record<StepType, string> = {
   check: 'Check boxes',
   timer: 'Timer',
   message: 'Show message',
+  click: 'Click a button',
   if: 'If / else',
   repeat: 'Repeat',
 };
@@ -189,6 +191,7 @@ export function createStep(type: StepType): ButtonStep {
     case 'recall':
     case 'shuffle':
     case 'roll':
+    case 'click':
       return { ...base, type };
   }
 }
@@ -207,6 +210,7 @@ const STEP_KINDS: Partial<Record<StepType, ObjectKind[]>> = {
   if: ['die', 'counter', 'deck', 'bag', 'token', 'checkbox', 'card'],
   repeat: [],
   message: [],
+  click: ['button'],
 };
 
 export function stepAcceptsObject(type: StepType, o: TabletopObject): boolean {
@@ -468,6 +472,8 @@ class Plan {
   /** Steps run so far (`MAX_RUN_STEPS`). */
   executed = 0;
   stopped = false;
+  /** Buttons whose steps are running (the clicked one and those its Click steps run), so A → B → A can't loop. */
+  readonly running = new Set<ObjectId>();
   /** Times each step was reached, so a Pick step in a Repeat asks again every round. */
   private readonly passes = new Map<string, number>();
 
@@ -1160,6 +1166,13 @@ function planStep(plan: Plan, step: ButtonStep, random: RandomSource, now: numbe
     case 'message':
       plan.messages.push({ text: messageText(plan.state, step), show: step.show });
       return;
+    case 'click':
+      for (const id of step.objectIds) {
+        const b = plan.find(id);
+        if (b?.kind !== 'button' || plan.running.has(b.id) || plan.stopped) continue;
+        runButtonSteps(plan, b, random, now);
+      }
+      return;
     case 'if':
       return runSteps(plan, conditionHolds(plan.state, step) ? step.thenSteps : step.elseSteps, random, now);
     case 'repeat': {
@@ -1183,6 +1196,16 @@ function runSteps(plan: Plan, steps: readonly ButtonStep[], random: RandomSource
   }
 }
 
+/** Runs a button's steps, marked as running while they do (see `Plan.running`). */
+function runButtonSteps(plan: Plan, button: ButtonObject, random: RandomSource, now: number): void {
+  plan.running.add(button.id);
+  try {
+    runSteps(plan, button.steps, random, now);
+  } finally {
+    plan.running.delete(button.id);
+  }
+}
+
 /**
  * The command that runs a button's steps in order, or null when nothing would change. Randomness, the time
  * (`now`, for timers) and new object ids are decided here, so the returned command replays deterministically.
@@ -1196,7 +1219,7 @@ export function planButton(
   picks: PickChoices = {},
 ): Command | null {
   const plan = new Plan(state, picks);
-  runSteps(plan, button.steps, random, now);
+  runButtonSteps(plan, button, random, now);
   return finishPlan(plan, state);
 }
 
@@ -1215,7 +1238,7 @@ export type ButtonRun = { done: true; command: Command | null; messages: ButtonM
 export function planButtonRun(state: TableState, button: ButtonObject, random: RandomSource, now: number, picks: PickChoices): ButtonRun {
   const plan = new Plan(state, picks, true);
   try {
-    runSteps(plan, button.steps, random, now);
+    runButtonSteps(plan, button, random, now);
   } catch (e) {
     if (e instanceof PickNeeded) return { done: false, pick: e.pick };
     throw e;
@@ -1312,6 +1335,8 @@ export function describeStep(state: TableState, step: ButtonStep): string {
       const text = step.text.length > 40 ? `${step.text.slice(0, 40)}…` : step.text;
       return `Show “${text}”${step.show === 'dialog' ? ' in a dialog' : ''}`;
     }
+    case 'click':
+      return `Click ${what}`;
   }
 }
 

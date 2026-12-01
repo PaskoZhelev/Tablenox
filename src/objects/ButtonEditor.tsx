@@ -53,6 +53,7 @@ const STEP_ICONS: Record<StepType, IconName> = {
   check: 'checkbox',
   timer: 'timer',
   message: 'alert',
+  click: 'button',
   if: 'sliders',
   repeat: 'redo',
 };
@@ -73,6 +74,8 @@ const STEP_HINTS: Record<StepType, string> = {
     'Starts, pauses, resets or restarts timers (e.g. start a turn timer when the turn begins). Start also begins a new countdown when one ran out.',
   message:
     'Shows a text after the button ran, e.g. what an automated opponent did. {value} in the text becomes the value of the objects picked below, as it is when this step is reached.',
+  click:
+    "Runs other automation buttons' steps right here, as if they were clicked, as part of this click (one undo step). Use it to share steps between buttons. A button that is already running is skipped, so buttons can't click each other in a loop.",
   if: 'Checks the table when it is reached: the steps under Then run when the check is true, the ones under Else when it is not. The steps after the If run in both cases.',
   repeat:
     'Runs the steps under it several times, e.g. deal one card to each player 3 times, or as many times as a die shows. Each round sees what the round before did.',
@@ -334,7 +337,9 @@ function StepFields({
             ? 'Holders to pick from'
             : step.type === 'if'
               ? 'Objects to check'
-              : 'Objects'
+              : step.type === 'click'
+                ? 'Buttons to click'
+                : 'Objects'
       }
       source={step.type === 'move' || step.type === 'pick'}
       ids={step.objectIds}
@@ -601,6 +606,7 @@ function StepFields({
         </>
       );
     case 'shuffle':
+    case 'click':
       return picker;
     case 'if': {
       const measure = step.measure ?? 'value';

@@ -609,6 +609,38 @@ test('writing: pen aligns after zoom, erase/undo/redo, typed numbers persist', a
   expect(errors).toEqual([]);
 });
 
+test('partial eraser: cuts a stroke where it goes, leaving the pieces either side; one undo step', async ({ page }) => {
+  const errors = collectConsoleErrors(page);
+  await addSampleAndPlay(page);
+  const box = (await page.getByTestId('table-canvas').boundingBox())!;
+  await page.getByRole('button', { name: 'Pen (P)' }).click();
+  await page.mouse.move(box.x + 500, box.y + 360);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 700, box.y + 360, { steps: 12 });
+  await page.mouse.up();
+  const strokes = '(s) => s.history.present.annotations.strokes.map(x => ({ id: x.id, objectId: x.objectId, n: x.points.length }))';
+  await expect.poll(() => storeState<unknown[]>(page, strokes)).toHaveLength(1);
+  const [line] = await storeState<{ id: string; objectId?: string }[]>(page, strokes);
+
+  await page.getByRole('button', { name: 'Eraser (E)' }).click();
+  const options = page.getByLabel('Eraser options');
+  await expect(options.getByRole('button', { name: 'Whole strokes' })).toHaveAttribute('aria-pressed', 'true');
+  await options.getByRole('button', { name: 'Partial' }).click();
+  await expect(options.getByRole('button', { name: 'Partial' })).toHaveAttribute('aria-pressed', 'true');
+  // A short drag across the middle of the line.
+  await page.mouse.move(box.x + 595, box.y + 350);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 605, box.y + 370, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => storeState<unknown[]>(page, strokes)).toHaveLength(2);
+  const pieces = await storeState<{ id: string; objectId?: string }[]>(page, strokes);
+  expect(pieces.every((p) => p.id !== line.id && p.objectId === line.objectId)).toBe(true);
+
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => storeState<{ id: string }[]>(page, strokes)).toMatchObject([{ id: line.id }]);
+  expect(errors).toEqual([]);
+});
+
 test('roll-and-write: marks, stamps and text belong to the sheet and move with it; snap to grid; align a selection', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await addSampleAndPlay(page);
@@ -3641,4 +3673,56 @@ test('hand: added per game; cards dragged onto it go in, move along it, and come
   await page.mouse.click((await objectScreenPos(page, 'Bonus deck')).x, (await objectScreenPos(page, 'Bonus deck')).y, { button: 'right' });
   await page.getByRole('menu', { name: 'Bonus deck menu' }).getByRole('menuitem', { name: 'Gather & reset deck' }).click();
   await expect.poll(handNames).toEqual([]);
+});
+
+test('automation: a Click a button step runs another button as part of the click, as one undo step', async ({ page }) => {
+  const errors = collectConsoleErrors(page);
+  await addSampleAndPlay(page);
+  await switchMode(page, 'edit');
+  const panel = page.getByRole('complementary', { name: 'Automations' });
+  const addStep = (type: string) =>
+    panel.getByRole('group', { name: 'Add a step' }).getByRole('button', { name: type, exact: true }).click();
+  const addButton = async (name: string) => {
+    await page.getByRole('button', { name: 'Add object' }).click();
+    await page.getByRole('menuitem', { name: 'Automation button' }).click();
+    const id = await storeState<string>(page, '(s) => s.selectedId');
+    await storeState(
+      page,
+      `(s) => s.dispatch({ type: 'UpdateObject', id: ${JSON.stringify(id)}, patch: { name: ${JSON.stringify(name)} } })`,
+    );
+    await storeState(page, `(s) => s.openAutomations(${JSON.stringify(id)})`);
+    await expect(panel).toBeVisible();
+    return id;
+  };
+
+  // "Score": add 5 to the Round counter. Moved aside so the second button doesn't cover it.
+  const scoreId = await addButton('Score');
+  await addStep('Change counter');
+  await pickStepObject(page, panel, 'Round');
+  const amount = panel.getByLabel('Amount', { exact: true });
+  await amount.fill('5');
+  await amount.press('Enter');
+  await panel.getByRole('button', { name: 'Close automations panel' }).click();
+  await storeState(
+    page,
+    `(s) => { const o = s.history.present.objects.find(o => o.id === ${JSON.stringify(scoreId)}); s.dispatch({ type: 'MoveObject', id: o.id, position: { x: o.position.x - 400, y: o.position.y } }); }`,
+  );
+
+  // "Caller": add 1, then click Score.
+  await addButton('Caller');
+  await addStep('Change counter');
+  await pickStepObject(page, panel, 'Round');
+  await addStep('Click a button');
+  await pickStepObject(page, panel, scoreId);
+  await expect.poll(() => obj(page, 'Caller', 'o.steps')).toMatchObject([{ type: 'counter' }, { type: 'click', objectIds: [scoreId] }]);
+  await expect(panel.getByRole('button', { name: 'Click Score' })).toBeVisible();
+  await panel.getByRole('button', { name: 'Close automations panel' }).click();
+
+  await switchMode(page, 'play');
+  const round = await obj<number>(page, 'Round', 'o.value');
+  await clickObject(page, 'Caller');
+  await expect.poll(() => obj<number>(page, 'Round', 'o.value')).toBe(round + 6);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => obj<number>(page, 'Round', 'o.value')).toBe(round);
+  expect(errors).toEqual([]);
 });

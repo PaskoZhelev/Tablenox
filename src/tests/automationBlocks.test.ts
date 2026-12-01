@@ -218,6 +218,65 @@ describe('Show message steps', () => {
   });
 });
 
+describe('Click a button steps', () => {
+  /** `setup()` plus a second button `other` with `steps`, on the table. */
+  function withOther(steps: ButtonStep[]) {
+    const s = setup();
+    const other: ButtonObject = { ...s.button, id: 'other', name: 'Other', label: 'Other', steps };
+    return { ...s, other, state: { ...s.state, objects: [...s.state.objects, other] } };
+  }
+
+  it("runs the other button's steps in place, in the same command, seeing the earlier steps", () => {
+    const { state, button, counter } = withOther([]);
+    const other = {
+      ...get<ButtonObject>(state, 'other'),
+      steps: [step('counter', [counter.id], { mode: 'set', amount: 0 }), step('counter', [counter.id], { amount: 2 })],
+    };
+    const s = { ...state, objects: state.objects.map((o) => (o.id === other.id ? other : o)) };
+    const after = run(s, button, [
+      step('counter', [counter.id], { amount: 100 }),
+      step('click', [other.id]),
+      step('counter', [counter.id], { amount: 10 }),
+    ]);
+    expect(get<CounterObject>(after, counter.id).value).toBe(12);
+    expect(describeStep(s, step('click', [other.id]))).toBe('Click Other');
+  });
+
+  it("skips a button that is already running, so buttons clicking each other don't loop", () => {
+    const { state, button, counter } = withOther([]);
+    const other = { ...get<ButtonObject>(state, 'other'), steps: [step('counter', [counter.id]), step('click', [button.id])] };
+    const self = { ...button, steps: [step('counter', [counter.id], { amount: 10 }), step('click', [other.id, other.id])] };
+    const s = { ...state, objects: state.objects.map((o) => (o.id === other.id ? other : o.id === button.id ? self : o)) };
+    const r = planButtonRun(s, self, seededSource(1), 0, {});
+    expect(r.done).toBe(true);
+    if (!r.done) return;
+    // Clicked twice in a row: it runs twice; its click back on the first button is skipped both times.
+    expect(get<CounterObject>(applyCommand(s, r.command!), counter.id).value).toBe(12);
+    expect(r.messages).toEqual([]);
+  });
+
+  it("stops at the other button's Pick step for the player and returns its messages", () => {
+    const { state, button, deck, holder } = withOther([]);
+    const pick = step<PickStep>('pick', [deck.id], { targetIds: [holder.id], choose: 'run' });
+    const other = { ...get<ButtonObject>(state, 'other'), steps: [pick, step<MessageStep>('message', [], { text: 'Picked' })] };
+    const s = { ...state, objects: state.objects.map((o) => (o.id === other.id ? other : o)) };
+    const self = { ...button, steps: [step('click', [other.id])] };
+    expect(planButtonRun(s, self, seededSource(1), 0, {})).toMatchObject({ done: false, pick: { key: pickKey(pick.id, deck.id) } });
+    const c1 = deck.cards[0].id;
+    const done = planButtonRun(s, self, seededSource(1), 0, { [pickKey(pick.id, deck.id)]: [c1] });
+    expect(done.done && done.messages).toEqual([{ text: 'Picked', show: 'toast' }]);
+    if (done.done) expect(get<DeckObject>(applyCommand(s, done.command!), holder.id).cards.map((c) => c.id)).toEqual([c1]);
+  });
+
+  it('only buttons can be clicked, never the button itself', () => {
+    const { state, button, counter } = withOther([]);
+    const click = step('click', []);
+    expect(canPick(click, 'objects', get(state, 'other'), button.id)).toBe(true);
+    expect(canPick(click, 'objects', get(state, button.id), button.id)).toBe(false);
+    expect(canPick(click, 'objects', get(state, counter.id), button.id)).toBe(false);
+  });
+});
+
 describe('card attributes and filters', () => {
   it('reads and writes attributes as text and compares numbers as numbers, words ignoring case', () => {
     expect(parseAttributes(' type = Enemy , cost=3,\nflag')).toEqual({ type: 'Enemy', cost: '3', flag: '' });

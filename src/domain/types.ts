@@ -526,6 +526,14 @@ export interface MessageStep extends StepBase, ValueFrom {
   show: 'toast' | 'dialog';
 }
 
+/**
+ * Runs the steps of other automation buttons (`objectIds`, in order) as part of this run, as if clicked; a button
+ * that is already running (the clicked one, or one a Click step is running) is skipped, so buttons can't loop.
+ */
+export interface ClickStep extends StepBase {
+  type: 'click';
+}
+
 export type ButtonStep =
   | MoveStep
   | PickStep
@@ -540,7 +548,8 @@ export type ButtonStep =
   | TimerStep
   | IfStep
   | RepeatStep
-  | MessageStep;
+  | MessageStep
+  | ClickStep;
 export type StepType = ButtonStep['type'];
 
 /** An automation button: clicking it in Play mode runs its steps in order, as one undo step. */

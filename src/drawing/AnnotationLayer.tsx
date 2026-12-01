@@ -68,13 +68,15 @@ function MarkList({ strokes, text, hiddenIds, editingId, textDraggable }: MarkLi
 interface Props {
   annotations: Annotations;
   hiddenIds: ReadonlySet<string>;
+  /** Partial eraser: what is left of the hidden strokes, while erasing. */
+  pieces: readonly InkStroke[];
   editingId: string | undefined;
   textDraggable: boolean;
 }
 
 /** Marks made on the table itself; marks on a sheet are drawn by the sheet (`SheetMarks`), so they move with it. */
-function AnnotationLayerImpl({ annotations, hiddenIds, editingId, textDraggable }: Props) {
-  const strokes = useMemo(() => annotations.strokes.filter((s) => !s.objectId), [annotations.strokes]);
+function AnnotationLayerImpl({ annotations, hiddenIds, pieces, editingId, textDraggable }: Props) {
+  const strokes = useMemo(() => [...annotations.strokes, ...pieces].filter((s) => !s.objectId), [annotations.strokes, pieces]);
   const text = useMemo(() => annotations.text.filter((t) => !t.objectId), [annotations.text]);
   return <MarkList strokes={strokes} text={text} hiddenIds={hiddenIds} editingId={editingId} textDraggable={textDraggable} />;
 }
@@ -102,12 +104,14 @@ function marksBySheet(a: Annotations): SheetMarkGroups {
 /** The marks made on one sheet, drawn inside its object node (its own coordinates), so they move, turn and lift with it. */
 function SheetMarksImpl({ objectId }: { objectId: string }) {
   const strokes = useTableStore(useShallow((s) => (marksBySheet(s.history.present.annotations).get(objectId) ?? NO_MARKS).strokes));
+  const pieces = useTableStore(useShallow((s) => s.erasePieces.filter((p) => p.objectId === objectId)));
   const text = useTableStore(useShallow((s) => (marksBySheet(s.history.present.annotations).get(objectId) ?? NO_MARKS).text));
   const hiddenIds = useTableStore((s) => s.erasingIds);
   const editingId = useTableStore((s) => s.editingText?.id);
   const textDraggable = useTableStore((s) => s.tool === 'select' && !s.spaceHeld && !s.picking);
-  if (strokes.length === 0 && text.length === 0) return null;
-  return <MarkList strokes={strokes} text={text} hiddenIds={hiddenIds} editingId={editingId} textDraggable={textDraggable} />;
+  const shown = useMemo(() => (pieces.length ? [...strokes, ...pieces] : strokes), [strokes, pieces]);
+  if (shown.length === 0 && text.length === 0) return null;
+  return <MarkList strokes={shown} text={text} hiddenIds={hiddenIds} editingId={editingId} textDraggable={textDraggable} />;
 }
 
 export const SheetMarks = memo(SheetMarksImpl);

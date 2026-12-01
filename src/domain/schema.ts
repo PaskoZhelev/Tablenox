@@ -132,6 +132,7 @@ export const stepSchema: z.ZodType<ButtonStep> = z.lazy(() =>
     }),
     z.object({ id, objectIds, type: z.literal('repeat'), times: z.number().int().min(0).max(MAX_REPEAT), valueFrom, steps: stepList() }),
     z.object({ id, objectIds, type: z.literal('message'), text: z.string().max(2000), show: z.enum(['toast', 'dialog']), valueFrom }),
+    z.object({ id, objectIds, type: z.literal('click') }),
   ]),
 );
 
