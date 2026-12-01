@@ -13,6 +13,7 @@ export function rotateVec(v: Vec2, degrees: number): Vec2 {
 
 /** True when `p` lies inside the (possibly rotated) object; for a shaped holder, inside its shape. */
 export function pointInObject(p: Vec2, o: TabletopObject): boolean {
+  if (o.kind === 'deck' && o.hand) return false;
   const c = objectCenter(o);
   const local = rotateVec({ x: p.x - c.x, y: p.y - c.y }, -o.rotation);
   if (Math.abs(local.x) > o.width / 2 || Math.abs(local.y) > o.height / 2) return false;

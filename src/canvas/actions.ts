@@ -11,6 +11,7 @@ import {
   kindLabel,
   maxZ,
   ownerDeckOf,
+  onTable,
   resolveCardLook,
   sortByZ,
   tokenCount,
@@ -635,7 +636,7 @@ export function rollDice(ids: string[]): void {
 export function selectAll(): void {
   const { mode, setSelection, setSelectionBar } = useTableStore.getState();
   if (mode !== 'edit') return;
-  const ids = sortByZ(currentTable().objects).map((o) => o.id);
+  const ids = sortByZ(currentTable().objects.filter(onTable)).map((o) => o.id);
   setSelection(ids);
   setSelectionBar(ids.length > 1 ? MULTI_BAR : (ids[0] ?? null));
 }

@@ -3517,8 +3517,12 @@ test('look at the top cards of a deck: reorder, put under the deck or take out, 
   const zone = (name: string) => dialog.getByRole('list', { name });
   const expectRow = (name: string, cards: string[]) => expect(zone(name).locator('.card-picker-name')).toHaveText(cards);
   await expectRow('Back on top', [a, b, c]);
-  // The cards are shown by their fronts.
+  // The cards are shown by their fronts; Backs shows their backs instead.
   await expect(zone('Back on top').getByRole('listitem', { name: a }).locator('.card-picker-text')).toBeVisible();
+  await dialog.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Backs' }).click();
+  await expect(zone('Back on top').getByRole('img', { name: `Back of ${a}` })).toBeVisible();
+  await dialog.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Fronts' }).click();
+  await expect(zone('Back on top').getByRole('img', { name: `Back of ${a}` })).toHaveCount(0);
 
   await dialog.getByRole('button', { name: `Move ${c} left` }).click();
   await expectRow('Back on top', [a, c, b]);
@@ -3541,4 +3545,100 @@ test('look at the top cards of a deck: reorder, put under the deck or take out, 
   ).toBe(1);
   await page.keyboard.press('Control+z');
   await expect.poll(() => obj<string[]>(page, 'Bonus deck', 'o.cards.map(c => c.name)')).toEqual(order);
+});
+
+test('hand: added per game; cards dragged onto it go in, move along it, and come out onto the table where dropped', async ({ page }) => {
+  await addSampleAndPlay(page);
+  const panel = page.getByTestId('hand-panel');
+  await expect(panel).toHaveCount(0);
+  await switchMode(page, 'edit');
+  await page.getByRole('button', { name: 'Add object' }).click();
+  const palette = page.getByTestId('object-palette');
+  await palette.getByRole('menuitem', { name: 'Hand' }).click();
+  await expect(panel).toBeVisible();
+  await expect(panel).toContainText('Drag cards here for a starting hand');
+  // One hand per game.
+  await page.getByRole('button', { name: 'Add object' }).click();
+  await expect(palette.getByRole('menuitem', { name: 'Hand' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await switchMode(page, 'play');
+
+  const handNames = () => storeState<string[]>(page, '(s) => s.history.present.objects.find(o => o.hand).cards.map(c => c.name).reverse()');
+  const cardPos = async (name: string) => {
+    const box = (await page.getByTestId('table-canvas').boundingBox())!;
+    const p = await storeState<{ x: number; y: number }>(
+      page,
+      `(s) => { const o = s.history.present.objects.find(o => o.kind === 'card' && o.name === ${JSON.stringify(name)}); const c = s.camera; return { x: (o.position.x + o.width / 2) * c.scale + c.x, y: (o.position.y + o.height / 2) * c.scale + c.y }; }`,
+    );
+    return { x: box.x + p.x, y: box.y + p.y };
+  };
+  const dragTo = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 6 });
+    await page.mouse.move(to.x, to.y, { steps: 6 });
+    await page.mouse.up();
+  };
+  const row = panel.getByRole('list', { name: 'Cards in hand' });
+  const drawOne = async () => {
+    const top = await obj<string>(page, 'Bonus deck', 'o.cards[0].name');
+    await clickObject(page, 'Bonus deck');
+    await page.getByRole('toolbar', { name: 'Bonus deck actions' }).getByRole('button', { name: 'Draw a card' }).click();
+    await expect
+      .poll(() =>
+        storeState<number>(
+          page,
+          `(s) => s.history.present.objects.filter(o => o.kind === 'card' && o.name === ${JSON.stringify(top)}).length`,
+        ),
+      )
+      .toBe(1);
+    await page.waitForTimeout(200);
+    return top;
+  };
+
+  // A card dragged onto the hand goes in; the next one dropped left of it goes before it.
+  const a = await drawOne();
+  const rowBox = (await row.boundingBox())!;
+  await dragTo(await cardPos(a), { x: rowBox.x + rowBox.width / 2, y: rowBox.y + rowBox.height / 2 });
+  await expect.poll(handNames).toEqual([a]);
+  await expect(row.getByRole('listitem', { name: a })).toBeVisible();
+  const b = await drawOne();
+  const aBox = (await row.getByRole('listitem', { name: a }).boundingBox())!;
+  await dragTo(await cardPos(b), { x: aBox.x + 3, y: aBox.y + aBox.height / 2 });
+  await expect.poll(handNames).toEqual([b, a]);
+  // Dragged along the row, a card moves there.
+  const bBox = (await row.getByRole('listitem', { name: b }).boundingBox())!;
+  const aNow = (await row.getByRole('listitem', { name: a }).boundingBox())!;
+  await dragTo({ x: bBox.x + bBox.width / 2, y: bBox.y + bBox.height / 2 }, { x: aNow.x + aNow.width - 2, y: aNow.y + aNow.height / 2 });
+  await expect.poll(handNames).toEqual([a, b]);
+
+  // Dragged out of the hand, the card lands on the table where it is dropped (and keeps the side it had).
+  const canvas = (await page.getByTestId('table-canvas').boundingBox())!;
+  const drop = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height * 0.35 };
+  const bNow = (await row.getByRole('listitem', { name: b }).boundingBox())!;
+  await dragTo({ x: bNow.x + bNow.width / 2, y: bNow.y + bNow.height / 2 }, drop);
+  await expect.poll(handNames).toEqual([a]);
+  const landed = await cardPos(b);
+  expect(Math.abs(landed.x - drop.x)).toBeLessThan(4);
+  expect(Math.abs(landed.y - drop.y)).toBeLessThan(4);
+  expect(
+    await storeState<boolean>(
+      page,
+      `(s) => s.history.present.objects.find(o => o.kind === 'card' && o.name === ${JSON.stringify(b)}).faceUp`,
+    ),
+  ).toBe(true);
+  // Undo puts the card back down where it came out, then back into the hand (like a card dragged off a deck).
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await expect.poll(handNames).toEqual([a, b]);
+
+  // Hidden, it shrinks to a tab with its card count; Gather & reset brings the deck's cards back from it.
+  await panel.getByRole('button', { name: 'Hide hand' }).click();
+  await expect(panel).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show hand (2 cards)' }).click();
+  await expect(panel).toBeVisible();
+  await clickObject(page, 'Bonus deck');
+  await page.mouse.click((await objectScreenPos(page, 'Bonus deck')).x, (await objectScreenPos(page, 'Bonus deck')).y, { button: 'right' });
+  await page.getByRole('menu', { name: 'Bonus deck menu' }).getByRole('menuitem', { name: 'Gather & reset deck' }).click();
+  await expect.poll(handNames).toEqual([]);
 });

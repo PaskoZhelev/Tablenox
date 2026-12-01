@@ -8,6 +8,7 @@ import { AutomationPanel, PickBanner } from '../../objects/ButtonEditor';
 import { useTableStore } from '../../state/tableStore';
 import { errorMessage, toast } from '../../state/uiStore';
 import { HelpDialog } from './HelpDialog';
+import { HandPanel } from './HandPanel';
 import { ObjectPalette, PaletteFileInputs } from './ObjectPalette';
 import { paletteDropHandlers } from './paletteItems';
 import { Toolbar } from './Toolbar';
@@ -82,6 +83,7 @@ export function TableScreen({ id, mode }: { id: string; mode: 'edit' | 'play' })
               onClearMarks={() => void clearMarks()}
             />
             <Toolbar />
+            <HandPanel besideDrawer={mode === 'edit' && (automationsOpen || inspectorOpen)} />
             {mode === 'edit' && paletteShown && <ObjectPalette />}
             {mode === 'edit' && automationsOpen && <AutomationPanel />}
             {mode === 'edit' && inspectorOpen && !automationsOpen && (

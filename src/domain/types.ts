@@ -145,6 +145,11 @@ export interface DeckObject extends BaseObject {
   /** Piles are created by dropping a card on a card and disappear when empty. */
   isPile: boolean;
   /**
+   * The player's hand (at most one per game, never a pile): shown in the hand panel at the bottom of the screen instead
+   * of on the table, so it has no place there (not drawn, hit, box-selected or counted for *Fit everything*).
+   */
+  hand?: boolean;
+  /**
    * Holders only: where their cards are drawn among the cards of the other holders on the same board (higher = on
    * top; missing = 0, then by `zIndex`). Raised when cards are dropped in or the holder is brought to the front, so
    * what the player just moved isn't hidden under a neighbouring holder's cards. The zone itself keeps its `zIndex`.

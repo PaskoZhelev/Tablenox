@@ -46,6 +46,21 @@ export function isHolder(o: TabletopObject | undefined): o is DeckObject {
   return o?.kind === 'deck' && !o.isPile;
 }
 
+/** The player's hand: a holder shown in the hand panel instead of on the table. */
+export function isHand(o: TabletopObject | undefined): o is DeckObject {
+  return o?.kind === 'deck' && !o.isPile && !!o.hand;
+}
+
+/** The game's hand, if it has one. */
+export function handOf(objects: readonly TabletopObject[]): DeckObject | undefined {
+  return objects.find(isHand);
+}
+
+/** Everything that lies on the table (all objects but the hand). */
+export function onTable(o: TabletopObject): boolean {
+  return !isHand(o);
+}
+
 /** Boards, holders and bags stay put in Play mode unless they are set to be movable there (Edit mode always moves them). */
 export function fixedInPlay(o: TabletopObject): boolean {
   return hasPlayMovable(o) && !o.playMovable;

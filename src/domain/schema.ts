@@ -162,6 +162,7 @@ const deckSchema = z.object({
   putSide: z.enum(['keep', 'faceUp', 'faceDown']).optional(),
   individualBacks: z.boolean().optional(),
   isPile: z.boolean(),
+  hand: z.boolean().optional(),
   cardsZ: finite.optional(),
   layout: z.enum(['stack', 'spread']).optional(),
   spreadAlign: z.enum(['start', 'center', 'end']).optional(),

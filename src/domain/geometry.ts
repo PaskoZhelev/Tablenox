@@ -32,7 +32,8 @@ export function unionRects(rects: Rect[]): Rect | null {
 }
 
 export function sceneBounds(objects: TabletopObject[], annotations?: Annotations): Rect | null {
-  const rects = objects.filter((o) => o.visible).map(objectBounds);
+  // The hand is shown in its own panel, not on the table.
+  const rects = objects.filter((o) => o.visible && !(o.kind === 'deck' && o.hand)).map(objectBounds);
   if (annotations) {
     // Marks on a sheet use its coordinates and lie on it anyway; only marks on the table itself count here.
     for (const s of annotations.strokes) {

@@ -69,6 +69,8 @@ export interface UiPrefs {
   freePlace: boolean;
   /** How many times the magnifier (hold Z) enlarges the table under the mouse. */
   magnifierZoom: number;
+  /** The hand panel shows its cards (otherwise only its tab). */
+  handOpen: boolean;
 }
 
 export const MAGNIFIER_ZOOM = { min: 1.5, max: 8, default: 3 };
@@ -90,6 +92,7 @@ const DEFAULT_UI: UiPrefs = {
   snapToGrid: false,
   freePlace: false,
   magnifierZoom: MAGNIFIER_ZOOM.default,
+  handOpen: true,
 };
 
 function loadUiPrefs(): UiPrefs {
@@ -154,6 +157,8 @@ export interface TableStoreState {
   dropTargetId: string | null;
   /** Where a card/pile dropped on the spread holder `dropTargetId` would go (index into its cards). */
   dropIndex: number | null;
+  /** Cards dragged over the hand panel: the place (from the left, 0 = before every card) they would take there. */
+  handDrop: number | null;
   contextMenu: ContextMenuState | null;
   /** Card or deck under the mouse (for the hover preview). */
   hoverId: string | null;
@@ -212,6 +217,7 @@ export interface TableStoreActions {
   setStackGrab(on: boolean): void;
   setSelectionBar(id: string | null): void;
   setDropTarget(id: string | null, index?: number | null): void;
+  setHandDrop(slot: number | null): void;
   setContextMenu(m: ContextMenuState | null): void;
   setHover(id: string | null, cardId?: string | null): void;
   setPressPreview(id: string | null, cardId?: string | null): void;
@@ -256,6 +262,7 @@ const transient = {
   barObjectId: null,
   dropTargetId: null,
   dropIndex: null,
+  handDrop: null as number | null,
   contextMenu: null,
   hoverId: null,
   hoverCardId: null,
@@ -462,6 +469,10 @@ export const useTableStore = create<TableStore>()((set, get) => ({
 
   setSelectionBar(barObjectId) {
     if (get().barObjectId !== barObjectId) set({ barObjectId });
+  },
+
+  setHandDrop(handDrop) {
+    if (get().handDrop !== handDrop) set({ handDrop });
   },
 
   setDropTarget(dropTargetId, dropIndex = null) {

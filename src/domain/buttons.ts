@@ -11,6 +11,7 @@ import {
   displayName,
   drawnFaceUp,
   homeDeckMap,
+  isHand,
   isHolder,
   ownerDecksById,
   raisedWhenMoved,
@@ -620,6 +621,8 @@ function deliver(plan: Plan, target: TabletopObject, id: string, rotation: numbe
   if (target.kind === 'deck' && item.kind === 'deck' && item.isPile) {
     return plan.emit({ type: 'MergePileIntoDeck', pileId: id, deckId: target.id });
   }
+  // The hand only holds cards: other pieces stay where they are.
+  if (isHand(target)) return;
   placeOnto(plan, target, id, rotation);
 }
 
@@ -683,6 +686,18 @@ function moveToOne(plan: Plan, step: MoveStep, n: number | undefined, target: Ta
       continue;
     }
     if (src.kind === 'bag') {
+      if (isHand(target)) {
+        // Only the bag's cards and piles can go into the hand.
+        const entries = src.items.filter((i) => i.kind === 'card' || i.kind === 'deck');
+        const ordered = step.deckMode === 'bottom' ? [...entries].reverse() : entries;
+        for (const entry of ordered.slice(0, n ?? ordered.length)) {
+          plan.emit({ type: 'BagDraw', bagId: src.id, itemId: entry.id, newId: newId(), position: defaultBagDrawPosition(src) });
+          const drawn = plan.find(entry.id);
+          if (drawn?.kind === 'card') setOrientation(plan, drawn, step.orientation);
+          if (drawn) deliver(plan, target, entry.id, rotation);
+        }
+        continue;
+      }
       const count = Math.min(n ?? bagCount(src), bagCount(src));
       for (const id of drawFromBag(plan, src, count, step.deckMode, step.orientation)) deliver(plan, target, id, rotation);
     } else if (src.kind === 'deck') {
@@ -699,7 +714,7 @@ function moveToOne(plan: Plan, step: MoveStep, n: number | undefined, target: Ta
       deliver(plan, target, src.id, rotation);
     } else if (src.kind === 'token' && n !== undefined) {
       // A token stack gives up `count` tokens, like a holder gives up cards.
-      if (n > 0) deliver(plan, target, takeTokens(plan, src, n), rotation);
+      if (n > 0 && !isHand(target)) deliver(plan, target, takeTokens(plan, src, n), rotation);
     } else if (target.kind !== 'bag' || bagAccepts(src)) {
       deliver(plan, target, src.id, rotation);
     }

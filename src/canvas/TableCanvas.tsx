@@ -16,6 +16,7 @@ import {
   resolveCardLook,
   sortByStacking,
   sortByZ,
+  onTable,
   tokenCount,
 } from '../domain/objects';
 import { objectBounds, snapToGrid } from '../domain/geometry';
@@ -46,7 +47,7 @@ import type { Command } from '../domain/commands';
 import { resetDoubleClick } from './doubleClick';
 import { Grid } from './Grid';
 import { isLightColor } from './colors';
-import { LIFTED_ATTR, notifyStageLeaving, registerStage } from './stageRegistry';
+import { LIFTED_ATTR, notifyStageLeaving, registerStage, takeDragHandoff } from './stageRegistry';
 import { applyCamera, isCameraMoving, releaseCamera, settleCamera } from './cameraMotion';
 import { pickOnTable } from './actions';
 import { pickedIds } from '../domain/buttons';
@@ -246,7 +247,7 @@ export function TableCanvas() {
     }
   }, [tool]);
 
-  const sorted = useMemo(() => sortByStacking(objects).filter((o) => o.visible || mode === 'edit'), [objects, mode]);
+  const sorted = useMemo(() => sortByStacking(objects).filter((o) => onTable(o) && (o.visible || mode === 'edit')), [objects, mode]);
   const holders = useMemo(() => sorted.filter((o): o is DeckObject => isHolder(o)), [sorted]);
 
   // A dragged object is lifted to the top of the layer in Konva directly, which react-konva doesn't know about; its
@@ -303,12 +304,16 @@ export function TableCanvas() {
     tr.getLayer()?.batchDraw();
   }, [transformIds, objects]);
 
-  // After drawing a card by dragging from a deck, hand the active pointer over to the new card.
+  // After drawing a card by dragging from a deck (or out of the hand panel), hand the active pointer over to the new card.
   useEffect(() => {
-    const id = pendingDragId.current;
+    const handoff = takeDragHandoff();
+    const id = pendingDragId.current ?? handoff?.id;
     if (!id) return;
     pendingDragId.current = null;
-    const node = stageRef.current?.findOne((n: Konva.Node) => n.id() === id && n.hasName('object'));
+    const stage = stageRef.current;
+    const node = stage?.findOne((n: Konva.Node) => n.id() === id && n.hasName('object'));
+    // The pointer was over the hand panel, not the stage: tell Konva where it is, so the card keeps its grab point.
+    if (handoff && stage) stage.setPointersPositions(handoff.evt);
     node?.startDrag();
   }, [objects]);
 
@@ -334,7 +339,7 @@ export function TableCanvas() {
         }
         const box = { x: rect?.x() ?? 0, y: rect?.y() ?? 0, width: rect?.width() ?? 0, height: rect?.height() ?? 0 };
         const inside = sortByZ(currentTable().objects)
-          .filter((o) => (s.mode === 'edit' ? true : g.pick ? o.visible : movableInPlay(o)))
+          .filter((o) => onTable(o) && (s.mode === 'edit' ? true : g.pick ? o.visible : movableInPlay(o)))
           .filter((o) => {
             const b = objectBounds(o);
             return b.x >= box.x && b.y >= box.y && b.x + b.width <= box.x + box.width && b.y + b.height <= box.y + box.height;

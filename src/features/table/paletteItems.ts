@@ -1,6 +1,7 @@
 import type { DragEvent } from 'react';
 import type { IconName } from '../../components/Icon';
 import { addObject } from '../../canvas/actions';
+import { addHand } from '../../canvas/handActions';
 import { screenToWorld } from '../../domain/camera';
 import type { ObjectKind, TokenShape, Vec2 } from '../../domain/types';
 import { useTableStore } from '../../state/tableStore';
@@ -16,6 +17,8 @@ export interface PaletteItem {
   tokenShape?: TokenShape;
   /** Asks for an image file first (can't be dragged onto the table). */
   file?: 'board' | 'image';
+  /** The game's hand (not placed on the table; one per game). */
+  hand?: boolean;
 }
 
 export const PALETTE_GROUPS: { title: string; items: PaletteItem[] }[] = [
@@ -37,6 +40,14 @@ export const PALETTE_GROUPS: { title: string; items: PaletteItem[] }[] = [
         label: 'Holder',
         icon: 'holder',
         hint: 'An empty zone that cards are put into (stacked or spread out)',
+      },
+      {
+        id: 'hand',
+        kind: 'deck',
+        label: 'Hand',
+        icon: 'hand',
+        hint: "The player's hand: a row of cards at the bottom of the screen (one per game)",
+        hand: true,
       },
     ],
   },
@@ -84,6 +95,11 @@ export function closeUnlessPinned() {
 export async function addPaletteItem(item: PaletteItem, center?: Vec2) {
   if (item.file) {
     document.getElementById(`add-${item.file}-input`)?.click();
+    return;
+  }
+  if (item.hand) {
+    addHand();
+    closeUnlessPinned();
     return;
   }
   await addObject(item.kind, { withCards: item.withCards, center, tokenShape: item.tokenShape });

@@ -21,6 +21,7 @@ const ZONES: { zone: Zone; title: string; hint: string; short: string; action: s
 export function ArrangeBody({ dialog }: { dialog: ArrangeRequest }) {
   const [zones, setZones] = useState<CardArrangement>(() => ({ top: dialog.items.map((c) => c.id), bottom: [], out: [] }));
   const [dragging, setDragging] = useState<string | null>(null);
+  const [backs, setBacks] = useState(false);
   const confirmRef = useRef<HTMLButtonElement>(null);
   useEffect(() => confirmRef.current?.focus(), []);
   const byId = new Map(dialog.items.map((c) => [c.id, c]));
@@ -77,6 +78,24 @@ export function ArrangeBody({ dialog }: { dialog: ArrangeRequest }) {
       >
         <h2 id="modal-title">{dialog.title}</h2>
         {dialog.message && <p className="modal-message">{dialog.message}</p>}
+        <div className="button-row card-picker-sides" role="group" aria-label="Show">
+          {(
+            [
+              [false, 'Fronts'],
+              [true, 'Backs'],
+            ] as const
+          ).map(([b, label]) => (
+            <button
+              key={label}
+              type="button"
+              className={`btn btn-small ${backs === b ? 'is-active' : ''}`}
+              aria-pressed={backs === b}
+              onClick={() => setBacks(b)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="arrange-scroll">
           {ZONES.map(({ zone, title, hint }) => (
             <section key={zone} className="arrange-zone" aria-label={title}>
@@ -109,7 +128,7 @@ export function ArrangeBody({ dialog }: { dialog: ArrangeRequest }) {
                       onDrop={(e) => drop(e, zone, id)}
                     >
                       <span className="card-picker-face">
-                        <ItemFace item={c} />
+                        <ItemFace item={c} back={backs} />
                       </span>
                       <span className="card-picker-name" title={c.name}>
                         {c.name}

@@ -12,7 +12,9 @@ import {
   resolveGroupDrop,
   spreadInsertIndex,
 } from '../domain/rules';
-import { isHolder, raisedWhenMoved, sortByStacking } from '../domain/objects';
+import { isHolder, handOf, raisedWhenMoved, sortByStacking } from '../domain/objects';
+import { handable } from '../domain/hand';
+import { clientPointOf, handSlotAt, overHand, putIntoHand } from '../canvas/handActions';
 import { isMarkAnchor } from '../domain/annotations';
 import { screenToWorld, worldToScreen } from '../domain/camera';
 import { snapPosition } from '../domain/geometry';
@@ -217,6 +219,15 @@ function ObjectNodeImpl({ object: o, mode, draggable, dropTarget, dropFaded, pic
     const free = placesFreely(e.evt as MouseEvent | undefined);
     const center = centerOf(e.target);
     const table = currentTable();
+    // Cards and piles dragged over the hand panel go into the hand: show where, not a table target under it.
+    const s0 = useTableStore.getState();
+    if (s0.draggingId === o.id) {
+      const ids = inGroupSelection(o.id) ? [...groupDragIds] : [o.id];
+      const p = clientPointOf(e.evt as unknown as Event);
+      const toHand = !!p && !!handOf(table.objects) && handable(table.objects, ids).length === ids.length && overHand(p.x, p.y);
+      s0.setHandDrop(toHand ? handSlotAt(p.x) : null);
+      if (toHand) return s0.setDropTarget(null);
+    }
     if (inGroupSelection(o.id)) {
       // A selection: the object under the pointer shows where the whole selection would go.
       const s = useTableStore.getState();
@@ -246,14 +257,17 @@ function ObjectNodeImpl({ object: o, mode, draggable, dropTarget, dropFaded, pic
     const s = useTableStore.getState();
     const leaderId = s.draggingId;
     const dropTargetId = s.dropTargetId;
+    const handSlot = s.handDrop;
     land();
     s.setDropTarget(null);
+    s.setHandDrop(null);
     s.setDragging(null);
     const position = { x: Math.round(node.x() - o.width / 2), y: Math.round(node.y() - o.height / 2) };
     if (inGroupSelection(o.id)) {
       if (groupDroppedKey !== groupDragKey) {
         // Every member has reached its place by now: drop the whole selection as one undo step.
         groupDroppedKey = groupDragKey;
+        if (handSlot !== null && putIntoHand([...groupDragIds], handSlot)) return;
         const table = currentTable();
         const layer = node.getLayer();
         const moves = [...groupDragIds].flatMap((id) => {
@@ -272,7 +286,7 @@ function ObjectNodeImpl({ object: o, mode, draggable, dropTarget, dropFaded, pic
           }, 0);
         }
       }
-    } else {
+    } else if (handSlot === null || !putIntoHand([o.id], handSlot)) {
       dropObject(o.id, position, free);
     }
     // react-konva will not reposition the node if the stored value is unchanged, so sync it explicitly.

@@ -447,7 +447,7 @@ function resetDeck(state: TableState, deckId: string, keepCardTurn = false): Tab
 
 function returnPile(state: TableState, id: string): TableState {
   const pile = findObject(state, id);
-  if (!pile || pile.kind !== 'deck' || !pile.isPile) return state;
+  if (!pile || pile.kind !== 'deck' || !(pile.isPile || pile.hand)) return state;
   const homes = homeDeckMap(state.objects);
   const toHolder = new Map<string, CardDef[]>();
   const staying: CardDef[] = [];
@@ -462,7 +462,7 @@ function returnPile(state: TableState, id: string): TableState {
   }
   if (toHolder.size === 0) return state;
   const objects = state.objects.flatMap((o): TabletopObject[] => {
-    if (o.id === pile.id) return staying.length ? [{ ...pile, cards: staying }] : [];
+    if (o.id === pile.id) return staying.length || !pile.isPile ? [{ ...pile, cards: staying }] : [];
     const back = o.kind === 'deck' ? toHolder.get(o.id) : undefined;
     if (o.kind !== 'deck' || !back) return [o];
     const inHolder = new Set(o.cards.map((c) => c.id));

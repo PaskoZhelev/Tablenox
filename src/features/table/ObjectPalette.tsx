@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Icon } from '../../components/Icon';
 import { IMAGE_ACCEPT, uploadImages } from '../../components/upload';
 import { addObject } from '../../canvas/actions';
+import { handOf } from '../../domain/objects';
 import { useTableStore } from '../../state/tableStore';
 import { addPaletteItem, closeUnlessPinned, PALETTE_DRAG_TYPE, PALETTE_GROUPS } from './paletteItems';
 
@@ -32,6 +33,7 @@ export function PaletteFileInputs() {
  */
 export function ObjectPalette() {
   const pinned = useTableStore((s) => s.ui.palettePinned);
+  const hasHand = useTableStore((s) => !!handOf(s.history.present.objects));
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -79,8 +81,15 @@ export function ObjectPalette() {
                 type="button"
                 role="menuitem"
                 className="palette-tile"
-                title={item.file ? item.hint : `${item.hint}. Click to add, or drag onto the table.`}
-                draggable={!item.file}
+                disabled={item.hand && hasHand}
+                title={
+                  item.hand && hasHand
+                    ? 'This game already has a hand (remove it from the ⋯ menu of the hand)'
+                    : item.file || item.hand
+                      ? item.hint
+                      : `${item.hint}. Click to add, or drag onto the table.`
+                }
+                draggable={!item.file && !item.hand}
                 onDragStart={(e) => {
                   e.dataTransfer.setData(PALETTE_DRAG_TYPE, item.id);
                   e.dataTransfer.effectAllowed = 'copy';

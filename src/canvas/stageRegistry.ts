@@ -10,6 +10,22 @@ export function getStage(): Konva.Stage | null {
   return stage;
 }
 
+let pendingHandoff: { id: string; evt: Event } | null = null;
+
+/**
+ * Asks the table canvas to start dragging object `id` as soon as it is drawn, with the pointer of `evt` (a card taken
+ * out of the hand panel follows the pointer that took it).
+ */
+export function requestDragHandoff(id: string, evt: Event): void {
+  pendingHandoff = { id, evt };
+}
+
+export function takeDragHandoff(): { id: string; evt: Event } | null {
+  const h = pendingHandoff;
+  pendingHandoff = null;
+  return h;
+}
+
 /**
  * Konva attribute marking an object node lifted to the top of its layer while it is dragged. The table canvas keeps
  * such nodes on top when it puts the layer back in table order.
