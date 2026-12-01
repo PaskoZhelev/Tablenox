@@ -30,6 +30,7 @@ import {
   flipDeck,
   flipObjects,
   formPile,
+  lookAtTopCards,
   pickCardsFromDeck,
   promptDrawCards,
   promptDrawFromBag,
@@ -277,6 +278,7 @@ export function getObjectActions(o: TabletopObject, mode: Mode, table: TableStat
           run: () => void promptDrawCards(o.id, 'bottom'),
         });
         actions.push({ id: 'pick-card', label: 'Pick card(s)…', icon: 'card', run: () => void pickCardsFromDeck(o.id) });
+        actions.push({ id: 'look-top', label: 'Look at top cards…', icon: 'eye', run: () => void lookAtTopCards(o.id) });
       }
       if (o.cards.length > 1) {
         actions.push({

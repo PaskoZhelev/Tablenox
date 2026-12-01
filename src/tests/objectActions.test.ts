@@ -55,7 +55,17 @@ describe('holder actions', () => {
   it('Play mode offers game actions only; Edit mode adds the set-up actions', async () => {
     load('play');
     const deck = named('Deck');
-    expect(ids(actionsOf(deck.id))).toEqual(['draw', 'shuffle', 'flipdeck', 'draw-top', 'draw-bottom', 'pick-card', 'sort', 'reset']);
+    expect(ids(actionsOf(deck.id))).toEqual([
+      'draw',
+      'shuffle',
+      'flipdeck',
+      'draw-top',
+      'draw-bottom',
+      'pick-card',
+      'look-top',
+      'sort',
+      'reset',
+    ]);
     useTableStore.getState().setMode('edit');
     expect(ids(actionsOf(deck.id))).toEqual([
       'draw',
@@ -64,6 +74,7 @@ describe('holder actions', () => {
       'draw-top',
       'draw-bottom',
       'pick-card',
+      'look-top',
       'sort',
       'reset',
       'rotate',
@@ -112,6 +123,33 @@ describe('holder actions', () => {
     run(id, 'reset');
     expect(deckNames()).toEqual(['C1', 'C2', 'C3', 'C4', 'C5']);
     expect(objects().some((o) => o.kind === 'deck' && o.isPile)).toBe(false);
+  });
+
+  it('looks at the top cards (prompt, then the arrange dialog) and applies the choice as one undo step; Cancel changes nothing', async () => {
+    load('play');
+    const id = named('Deck').id;
+    const arrange = async () => {
+      for (let i = 0; i < 50 && useUiStore.getState().dialog?.kind !== 'arrange'; i++) await Promise.resolve();
+      const d = useUiStore.getState().dialog;
+      if (d?.kind !== 'arrange') throw new Error('no arrange dialog');
+      return d;
+    };
+    run(id, 'look-top');
+    await answerPrompt('3');
+    let d = await arrange();
+    expect(d.items.map((c) => c.name)).toEqual(['C1', 'C2', 'C3']);
+    const [c1, c2, c3] = d.items.map((c) => c.id);
+    d.resolve({ top: [c3], bottom: [c1], out: [c2] });
+    await vi.waitFor(() => expect(deckNames()).toEqual(['C3', 'C4', 'C5', 'C1']));
+    expect(objects().filter((o) => o.kind === 'card' && o.cardDefId === c2)).toHaveLength(1);
+    useTableStore.getState().undo();
+    expect(deckNames()).toEqual(['C1', 'C2', 'C3', 'C4', 'C5']);
+    run(id, 'look-top');
+    await answerPrompt('2');
+    d = await arrange();
+    d.resolve(null);
+    await Promise.resolve();
+    expect(deckNames()).toEqual(['C1', 'C2', 'C3', 'C4', 'C5']);
   });
 
   it('cycles how cards come out and go in, spreads, and changes Edit-mode settings', () => {

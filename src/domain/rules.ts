@@ -586,6 +586,38 @@ export function drawPickedCardsCommand(deck: DeckObject, cardIds: readonly strin
 }
 
 /**
+ * Where the cards a player looked at go (*Look at top cards*): `top` back on top (first = new top card), `bottom` under
+ * the rest (last = new bottom card), `out` taken out next to the holder (in this order, like drawn cards).
+ */
+export interface TopCardsArrangement {
+  top: string[];
+  bottom: string[];
+  out: string[];
+}
+
+/**
+ * Rearranges the top cards of a holder/pile as one undo step: `arrangement` must hold exactly its top N cards (N = the
+ * number of ids in it), otherwise (e.g. the holder changed meanwhile) nothing happens. Null when nothing changes.
+ */
+export function arrangeTopCardsCommand(deck: DeckObject, arrangement: TopCardsArrangement): Command | null {
+  const { top, bottom, out } = arrangement;
+  const looked = [...top, ...bottom, ...out];
+  const topIds = new Set(deck.cards.slice(0, looked.length).map((c) => c.id));
+  if (new Set(looked).size !== looked.length || looked.some((id) => !topIds.has(id))) return null;
+  const rest = deck.cards.slice(looked.length).map((c) => c.id);
+  // Cards taken out go on top first, so they leave in the order chosen.
+  const cardIds = [...out, ...top, ...rest, ...bottom];
+  const commands: Command[] = [];
+  if (cardIds.some((id, i) => id !== deck.cards[i].id)) commands.push({ type: 'ArrangeDeck', id: deck.id, cardIds });
+  if (out.length) {
+    const byId = new Map(deck.cards.map((c) => [c.id, c]));
+    const draw = drawPickedCardsCommand({ ...deck, cards: cardIds.map((id) => byId.get(id)!) }, out);
+    if (draw) commands.push(draw);
+  }
+  return commands.length > 1 ? { type: 'Batch', commands } : (commands[0] ?? null);
+}
+
+/**
  * Takes `count` tokens off a stack: centred at `center`, or next to the stack. Taking every token (or a single
  * token's only one) is not possible: the stack keeps at least one.
  */

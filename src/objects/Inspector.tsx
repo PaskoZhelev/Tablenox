@@ -105,6 +105,8 @@ import { useTableStore } from '../state/tableStore';
 import { confirmDialog, promptDialog } from '../state/uiStore';
 import { loadAssetImage } from './useAssetImage';
 import { ButtonFields } from './ButtonEditor';
+import { CardSheetDialog, type CutCards } from './CardSheetDialog';
+import { cardHeightFor } from '../domain/cardSheet';
 
 type Update = (patch: ObjectPatch, coalesceKey?: string) => void;
 
@@ -638,7 +640,23 @@ const CardDefRow = memo(function CardDefRow({
 function DeckEditor({ o, update, part }: { o: DeckObject; update: Update; part: 'settings' | 'list' }) {
   const rows = cardGroups(o.initialCards);
   const [showList, setShowList] = useState(rows.length <= 20);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const setCards = (cards: CardDef[], key?: string) => update({ cards, initialCards: cards }, key);
+  /** Adds the cards cut from a sheet (with their own backs when a back sheet was cut too). */
+  const addCutCards = ({ names, faceIds, backIds, cell, setSize }: CutCards) => {
+    setSheetOpen(false);
+    const defs = faceIds.map((faceAssetId, i) =>
+      createCardDef({ name: names[i], faceAssetId, faceText: '', ...(backIds[i] ? { backAssetId: backIds[i] } : {}) }),
+    );
+    if (!defs.length) return;
+    const { width } = cardSizeOf(o);
+    update({
+      cards: [...o.cards, ...defs],
+      initialCards: [...o.initialCards, ...defs],
+      ...(backIds.length ? { individualBacks: true } : {}),
+      ...(setSize ? { cardWidth: width, cardHeight: cardHeightFor(cell, width) } : {}),
+    });
+  };
   /** Edits every copy in the row of card `id`. */
   const editCard = (id: string, patch: Partial<CardDef>) => {
     const ids = new Set(rows.find((g) => g.some((c) => c.id === id))?.map((c) => c.id) ?? [id]);
@@ -734,6 +752,9 @@ function DeckEditor({ o, update, part }: { o: DeckObject; update: Update; part: 
   return (
     <Section title={`Card list (${o.initialCards.length} cards${rows.length < o.initialCards.length ? `, ${rows.length} different` : ''})`}>
       {outOfDeck > 0 && <p className="hint">{outOfDeck} card(s) are currently out of the holder. "Gather &amp; reset" brings them back.</p>}
+      {sheetOpen && (
+        <CardSheetDialog setSizeDefault={o.initialCards.length === 0} onAdd={addCutCards} onClose={() => setSheetOpen(false)} />
+      )}
       <div className="inspector-subsection" role="group" aria-label="Fronts">
         <h4>Fronts</h4>
         <div className="button-row">
@@ -750,6 +771,14 @@ function DeckEditor({ o, update, part }: { o: DeckObject; update: Update; part: 
               if (defs.length) update({ cards: [...o.cards, ...defs], initialCards: [...o.initialCards, ...defs] });
             }}
           />
+          <button
+            type="button"
+            className="btn btn-small"
+            title="Cut one image with several cards on it (e.g. a print-and-play sheet) into separate cards"
+            onClick={() => setSheetOpen(true)}
+          >
+            <Icon name="scissors" size={14} /> Cut cards from a sheet…
+          </button>
           <button
             type="button"
             className="btn btn-small"

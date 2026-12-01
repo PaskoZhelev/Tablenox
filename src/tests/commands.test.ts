@@ -3,6 +3,7 @@ import { applyCommand, type Command } from '../domain/commands';
 import { createHistory, HISTORY_LIMIT, pushHistory, redoHistory, undoHistory } from '../domain/history';
 import { seededSource } from '../domain/random';
 import {
+  arrangeTopCardsCommand,
   cardIndexAt,
   canRotate,
   cardRotationOf,
@@ -442,6 +443,34 @@ describe('deck rules', () => {
     // Sorting: reverse turns the current order around.
     s = applyCommand(s, { type: 'SortDeck', id: deckOf(s).id, by: 'reverse' });
     expect(deckOf(s).cards.map((c) => c.name)).toEqual(['C4', 'C2']);
+  });
+
+  it('rearranges the top cards looked at: back on top in a new order, to the bottom, taken out; one undo step', () => {
+    let s = tableOf(fixtureGame());
+    const deck = deckOf(s);
+    const [c1, c2, c3, c4] = deck.cards.map((c) => c.id);
+    const names = () => deckOf(s).cards.map((c) => c.name);
+    expect(names()).toEqual(['C1', 'C2', 'C3', 'C4', 'C5']);
+    const cmd = arrangeTopCardsCommand(deck, { top: [c3, c1], bottom: [c4], out: [c2] })!;
+    expect(cmd.type).toBe('Batch');
+    s = applyCommand(s, cmd);
+    expect(names()).toEqual(['C3', 'C1', 'C5', 'C4']);
+    const taken = s.objects.filter((o): o is CardObject => o.kind === 'card' && o.cardDefId === c2);
+    expect(taken).toHaveLength(1);
+    // Several taken out come out as one pile in the order chosen.
+    s = applyCommand(s, arrangeTopCardsCommand(deckOf(s), { top: [], bottom: [], out: [deckOf(s).cards[1].id, deckOf(s).cards[0].id] })!);
+    expect((s.objects.find((o) => o.kind === 'deck' && o.isPile) as DeckObject).cards.map((c) => c.name)).toEqual(['C1', 'C3']);
+    expect(names()).toEqual(['C5', 'C4']);
+    // Only reordering: a plain ArrangeDeck; nothing changed, or cards that aren't the top N any more: nothing to do.
+    expect(arrangeTopCardsCommand(deckOf(s), { top: [deckOf(s).cards[1].id, deckOf(s).cards[0].id], bottom: [], out: [] })).toMatchObject({
+      type: 'ArrangeDeck',
+    });
+    expect(arrangeTopCardsCommand(deckOf(s), { top: [deckOf(s).cards[0].id], bottom: [], out: [] })).toBeNull();
+    expect(arrangeTopCardsCommand(deckOf(s), { top: [deckOf(s).cards[1].id], bottom: [], out: [] })).toBeNull();
+    expect(arrangeTopCardsCommand(deckOf(s), { top: [c1], bottom: [], out: [] })).toBeNull();
+    // The reducer ignores an order that isn't exactly the deck's cards.
+    expect(applyCommand(s, { type: 'ArrangeDeck', id: deck.id, cardIds: [deckOf(s).cards[0].id] })).toBe(s);
+    expect(applyCommand(s, { type: 'ArrangeDeck', id: deck.id, cardIds: [c1, c1] })).toBe(s);
   });
 
   it('flips one card inside a holder in place; drawing all of a pile removes it', () => {

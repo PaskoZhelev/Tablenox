@@ -20,7 +20,23 @@ export interface PromptRequest {
   resolve: (value: string | null) => void;
 }
 
-export type DialogRequest = ConfirmRequest | PromptRequest | PickRequest;
+export type DialogRequest = ConfirmRequest | PromptRequest | PickRequest | ArrangeRequest;
+
+/** Where the cards a player looked at go: back on top, to the bottom, or taken out (ids in the order chosen). */
+export interface CardArrangement {
+  top: string[];
+  bottom: string[];
+  out: string[];
+}
+
+export interface ArrangeRequest {
+  kind: 'arrange';
+  title: string;
+  message?: string;
+  /** The cards looked at, top card first. */
+  items: PickableItem[];
+  resolve: (arrangement: CardArrangement | null) => void;
+}
 
 /** An item shown in the face picker: a card face or a die face. */
 export interface PickableItem {
@@ -132,6 +148,22 @@ export function pickManyDialog(opts: Omit<PickRequest, 'kind' | 'resolve'>): Pro
         resolve: (ids) => {
           useUiStore.setState({ dialog: null });
           resolve(ids);
+        },
+      },
+    });
+  });
+}
+
+/** Shows cards face up to put back on top / at the bottom in any order or take out; resolves with that (null when cancelled). */
+export function arrangeCardsDialog(opts: Omit<ArrangeRequest, 'kind' | 'resolve'>): Promise<CardArrangement | null> {
+  return new Promise((resolve) => {
+    useUiStore.setState({
+      dialog: {
+        kind: 'arrange',
+        ...opts,
+        resolve: (arrangement) => {
+          useUiStore.setState({ dialog: null });
+          resolve(arrangement);
         },
       },
     });

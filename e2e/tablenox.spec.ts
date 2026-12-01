@@ -3393,3 +3393,152 @@ test('a pile of tokens dragged by its badge shows no selection outline, fades th
   await expect.poll(() => storeState<string[]>(page, '(s) => s.selectedIds')).toEqual([ids.pawn]);
   expect(await opacityOf(ids.meeple)).toBe(1);
 });
+
+/** A PNG sheet of `colors.length` cells of `cw` × `ch` px in `cols` columns, each filled with its colour (reading order). */
+async function gridPng(page: Page, cols: number, cw: number, ch: number, colors: string[]): Promise<Buffer> {
+  const b64 = await page.evaluate(
+    ({ cols, cw, ch, colors }) => {
+      const c = document.createElement('canvas');
+      c.width = cols * cw;
+      c.height = Math.ceil(colors.length / cols) * ch;
+      const ctx = c.getContext('2d')!;
+      colors.forEach((color, i) => {
+        ctx.fillStyle = color;
+        ctx.fillRect((i % cols) * cw, Math.floor(i / cols) * ch, cw, ch);
+      });
+      return c.toDataURL('image/png').split(',')[1];
+    },
+    { cols, cw, ch, colors },
+  );
+  return Buffer.from(b64, 'base64');
+}
+
+/** Size and centre colour (`#rrggbb`) of a stored image. */
+async function assetInfo(page: Page, id: string): Promise<{ w: number; h: number; color: string }> {
+  return page.evaluate(async (id) => {
+    const req = indexedDB.open('tablenox');
+    const db: IDBDatabase = await new Promise((r) => (req.onsuccess = () => r(req.result)));
+    const asset: { blob: Blob } = await new Promise((r) => {
+      const q = db.transaction('assets').objectStore('assets').get(id);
+      q.onsuccess = () => r(q.result);
+    });
+    db.close();
+    const bmp = await createImageBitmap(asset.blob);
+    const c = document.createElement('canvas');
+    c.width = bmp.width;
+    c.height = bmp.height;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(bmp, 0, 0);
+    const [r, g, b] = ctx.getImageData(Math.floor(bmp.width / 2), Math.floor(bmp.height / 2), 1, 1).data;
+    return { w: bmp.width, h: bmp.height, color: '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('') };
+  }, id);
+}
+
+test('cut cards from a sheet image: columns, rows and card count; backs cut from a mirrored second sheet', async ({ page }) => {
+  await addSampleAndPlay(page);
+  await switchMode(page, 'edit');
+  const deckId = await obj<string>(page, 'Bonus deck', 'o.id');
+  await storeState(page, `(s) => { s.setUi({ inspectorOpen: true }); s.select(${JSON.stringify(deckId)}); }`);
+  const panel = page.getByRole('complementary', { name: 'Properties' });
+  const fronts = panel.getByRole('group', { name: 'Fronts' });
+  // "Add cards from images" stays the first button; the sheet cutter comes right after it.
+  await expect(fronts.getByRole('button').first()).toHaveAccessibleName('Add cards from images');
+  await fronts.getByRole('button', { name: 'Cut cards from a sheet…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Cut cards from a sheet' });
+  await expect(dialog.getByRole('button', { name: 'Add cards' })).toBeDisabled();
+
+  // A 3 × 2 sheet of 100 × 140 px cells, the last one blank: 5 cards.
+  await page.getByTestId('sheet-front-input').setInputFiles({
+    name: 'heroes.png',
+    mimeType: 'image/png',
+    buffer: await gridPng(page, 3, 100, 140, ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff', '#000000']),
+  });
+  const front = dialog.getByRole('group', { name: 'Front sheet' });
+  await expect(front).toContainText('heroes (300 × 280 px)');
+  await front.getByLabel('Rows', { exact: true }).fill('2');
+  await expect(front.getByLabel('Number of cards', { exact: true })).toHaveValue('6');
+  await front.getByLabel('Number of cards', { exact: true }).fill('5');
+  await expect(front.getByRole('img', { name: 'Front sheet with cut lines' })).toBeVisible();
+  await expect(front).toContainText('5 cards of 100 × 140 px');
+  await expect(front).toContainText('the 1 crossed-out cell(s) are skipped');
+
+  // Backs from a second sheet: it starts with the front sheet's grid; mirrored for double-sided printing.
+  await dialog.getByRole('radio', { name: 'Cut the backs from a second sheet image' }).check();
+  await expect(dialog.getByRole('button', { name: 'Add 5 cards' })).toBeDisabled();
+  await page.getByTestId('sheet-back-input').setInputFiles({
+    name: 'backs.png',
+    mimeType: 'image/png',
+    buffer: await gridPng(page, 3, 100, 140, ['#110000', '#220000', '#330000', '#440000', '#550000', '#660000']),
+  });
+  const back = dialog.getByRole('group', { name: 'Back sheet' });
+  await expect(back.getByLabel('Rows', { exact: true })).toHaveValue('2');
+  await expect(back.getByLabel('Number of cards', { exact: true })).toHaveValue('5');
+  await back.getByLabel('Mirror each row (backs printed for double-sided printing)').check();
+  // The deck already has cards, so its card size is kept unless asked.
+  const sizeBox = dialog.getByLabel("Make the holder's cards the shape of the cut cards");
+  await expect(sizeBox).not.toBeChecked();
+  await sizeBox.check();
+  await dialog.getByRole('button', { name: 'Add 5 cards' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const deck = await obj<{ n: number; individual: boolean; w: number; h: number; added: { name: string; face?: string; back?: string }[] }>(
+    page,
+    'Bonus deck',
+    '({ n: o.initialCards.length, individual: !!o.individualBacks, w: o.cardWidth, h: o.cardHeight, added: o.initialCards.slice(12).map(c => ({ name: c.name, face: c.faceAssetId, back: c.backAssetId })) })',
+  );
+  expect(deck.n).toBe(17);
+  expect(deck.added.map((c) => c.name)).toEqual(['heroes 1', 'heroes 2', 'heroes 3', 'heroes 4', 'heroes 5']);
+  expect(deck.added.every((c) => c.face && c.back)).toBe(true);
+  expect(deck.individual).toBe(true);
+  expect(deck.h).toBe(Math.round(deck.w * 1.4));
+  // Each card is its own cell (100 × 140 px) in reading order; the blank 6th cell is skipped. The back sheet is read
+  // right to left in each row: card 1 gets the back cell at the top right.
+  const faces = await Promise.all(deck.added.map((c) => assetInfo(page, c.face!)));
+  expect(faces.map((f) => f.color)).toEqual(['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#00ffff']);
+  expect(faces.every((f) => f.w === 100 && f.h === 140)).toBe(true);
+  const backs = await Promise.all(deck.added.map((c) => assetInfo(page, c.back!)));
+  expect(backs.map((b) => b.color)).toEqual(['#330000', '#220000', '#110000', '#660000', '#550000']);
+  // One undo step takes the cards away again.
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => obj<number>(page, 'Bonus deck', 'o.initialCards.length')).toBe(12);
+});
+
+test('look at the top cards of a deck: reorder, put under the deck or take out, as one undo step', async ({ page }) => {
+  await addSampleAndPlay(page);
+  const order = await obj<string[]>(page, 'Bonus deck', 'o.cards.map(c => c.name)');
+  const [a, b, c] = order;
+  const deckPos = await objectScreenPos(page, 'Bonus deck');
+  await page.mouse.click(deckPos.x, deckPos.y, { button: 'right' });
+  await page.getByRole('menu', { name: 'Bonus deck menu' }).getByRole('menuitem', { name: 'Look at top cards…' }).click();
+  const prompt = page.getByRole('dialog', { name: 'Look at the top cards of Bonus deck' });
+  await prompt.getByRole('textbox').fill('3');
+  await prompt.getByRole('button', { name: 'OK' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Top 3 cards of Bonus deck' });
+  const zone = (name: string) => dialog.getByRole('list', { name });
+  const expectRow = (name: string, cards: string[]) => expect(zone(name).locator('.card-picker-name')).toHaveText(cards);
+  await expectRow('Back on top', [a, b, c]);
+  // The cards are shown by their fronts.
+  await expect(zone('Back on top').getByRole('listitem', { name: a }).locator('.card-picker-text')).toBeVisible();
+
+  await dialog.getByRole('button', { name: `Move ${c} left` }).click();
+  await expectRow('Back on top', [a, c, b]);
+  // Drag a card into another row.
+  await zone('Back on top').getByRole('listitem', { name: a }).dragTo(zone('To the bottom'));
+  await expectRow('To the bottom', [a]);
+  await dialog.getByRole('button', { name: `Take out: ${b}` }).click();
+  await expectRow('Back on top', [c]);
+  await expectRow('Take out', [b]);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await expect(dialog).toHaveCount(0);
+
+  const rest = order.slice(3);
+  await expect.poll(() => obj<string[]>(page, 'Bonus deck', 'o.cards.map(c => c.name)')).toEqual([c, ...rest, a]);
+  expect(
+    await storeState<number>(
+      page,
+      `(s) => s.history.present.objects.filter(o => o.kind === 'card' && o.name === ${JSON.stringify(b)}).length`,
+    ),
+  ).toBe(1);
+  await page.keyboard.press('Control+z');
+  await expect.poll(() => obj<string[]>(page, 'Bonus deck', 'o.cards.map(c => c.name)')).toEqual(order);
+});

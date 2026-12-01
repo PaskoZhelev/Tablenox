@@ -1,38 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { DIE_PIP_LAYOUT } from '../domain/objects';
-import { dismissToast, useUiStore, type DialogRequest, type PickableItem, type PickRequest } from '../state/uiStore';
-import { AssetThumb } from './AssetThumb';
-
-function DieFace({ item }: { item: PickableItem }) {
-  const pips = item.pips ? DIE_PIP_LAYOUT[item.pips] : undefined;
-  return (
-    <span className="die-picker-face" style={{ background: item.faceColor, color: item.textColor }}>
-      {item.faceAssetId ? (
-        <AssetThumb assetId={item.faceAssetId} size={64} label={item.name} />
-      ) : pips ? (
-        pips.map(([x, y], i) => (
-          <span key={i} className="die-picker-pip" style={{ left: `${x * 100}%`, top: `${y * 100}%`, background: item.textColor }} />
-        ))
-      ) : (
-        <span className="die-picker-text">{item.faceText || item.name}</span>
-      )}
-    </span>
-  );
-}
-
-function ItemFace({ item, back }: { item: PickableItem; back?: boolean }) {
-  if (item.shape === 'die') return <DieFace item={item} />;
-  if (back) {
-    if (item.backAssetId) return <AssetThumb assetId={item.backAssetId} size={90} label={`Back of ${item.name}`} />;
-    return <span className="card-picker-text" style={{ background: item.backColor }} aria-label={`Back of ${item.name}`} role="img" />;
-  }
-  if (item.faceAssetId) return <AssetThumb assetId={item.faceAssetId} size={90} label={item.name} />;
-  return (
-    <span className="card-picker-text" style={{ background: item.faceColor, color: item.textColor }}>
-      {item.faceText || item.name}
-    </span>
-  );
-}
+import { dismissToast, useUiStore, type ArrangeRequest, type DialogRequest, type PickRequest } from '../state/uiStore';
+import { ArrangeBody } from './ArrangeCardsDialog';
+import { ItemFace } from './ItemFace';
 
 function PickBody({ dialog }: { dialog: PickRequest }) {
   const firstRef = useRef<HTMLButtonElement>(null);
@@ -142,7 +111,7 @@ function PickBody({ dialog }: { dialog: PickRequest }) {
   );
 }
 
-function DialogBody({ dialog }: { dialog: Exclude<DialogRequest, PickRequest> }) {
+function DialogBody({ dialog }: { dialog: Exclude<DialogRequest, PickRequest | ArrangeRequest> }) {
   const [value, setValue] = useState(dialog.kind === 'prompt' ? (dialog.defaultValue ?? '') : '');
   const inputRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -224,7 +193,13 @@ export function DialogHost() {
   return (
     <>
       {dialog &&
-        (dialog.kind === 'pick' ? <PickBody key={keyOf(dialog)} dialog={dialog} /> : <DialogBody key={keyOf(dialog)} dialog={dialog} />)}
+        (dialog.kind === 'pick' ? (
+          <PickBody key={keyOf(dialog)} dialog={dialog} />
+        ) : dialog.kind === 'arrange' ? (
+          <ArrangeBody key={keyOf(dialog)} dialog={dialog} />
+        ) : (
+          <DialogBody key={keyOf(dialog)} dialog={dialog} />
+        ))}
       <div className="toasts" role="status" aria-live="polite">
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast-${t.tone}`}>

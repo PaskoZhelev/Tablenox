@@ -28,6 +28,7 @@ import {
 import { findStep, replaceStep } from '../domain/steps';
 import { cardTextColor, standardDeck } from '../domain/cards';
 import {
+  arrangeTopCardsCommand,
   bagDrawCommand,
   bagOf,
   drawCardCommand,
@@ -67,7 +68,7 @@ import type {
   Vec2,
 } from '../domain/types';
 import { currentTable, MULTI_BAR, useTableStore } from '../state/tableStore';
-import { alertDialog, pickDialog, pickManyDialog, promptDialog, toast, type PickableItem } from '../state/uiStore';
+import { alertDialog, arrangeCardsDialog, pickDialog, pickManyDialog, promptDialog, toast, type PickableItem } from '../state/uiStore';
 import { screenToWorld } from '../domain/camera';
 import { secureRandomSource, seededSource } from '../domain/random';
 import { loadAssetImage } from '../objects/useAssetImage';
@@ -413,6 +414,35 @@ export async function pickCardsFromDeck(id: string): Promise<void> {
 
 export function sortDeck(id: string, by: SortBy): void {
   if (find(id)?.kind === 'deck') useTableStore.getState().dispatch({ type: 'SortDeck', id, by });
+}
+
+/**
+ * Asks how many cards to look at, shows the top ones face up and applies what the player chose (back on top in any
+ * order, to the bottom, or taken out next to the holder) as one undo step.
+ */
+export async function lookAtTopCards(id: string): Promise<void> {
+  const o = find(id);
+  if (o?.kind !== 'deck' || o.cards.length === 0) return;
+  let n = 1;
+  if (o.cards.length > 1) {
+    const v = await promptDialog({
+      title: `Look at the top cards of ${displayName(o)}`,
+      label: `Number of cards (1-${o.cards.length})`,
+      defaultValue: String(Math.min(3, o.cards.length)),
+    });
+    n = v === null ? NaN : Number(v.trim());
+    if (!Number.isInteger(n) || n < 1) return;
+  }
+  const looked = o.cards.slice(0, n);
+  const arrangement = await arrangeCardsDialog({
+    title: `Top ${looked.length === 1 ? 'card' : `${looked.length} cards`} of ${displayName(o)}`,
+    message: 'Drag the cards (or use the buttons) to put them back on top in any order, under the other cards, or take them out.',
+    items: cardPickItems(o, looked),
+  });
+  // Look the holder up again: it may have changed while the dialog was open (then nothing happens).
+  const now = arrangement ? find(id) : undefined;
+  const cmd = now?.kind === 'deck' && arrangement ? arrangeTopCardsCommand(now, arrangement) : null;
+  if (cmd) useTableStore.getState().dispatch(cmd);
 }
 
 /** Takes `count` tokens off a token stack and puts them next to it. */

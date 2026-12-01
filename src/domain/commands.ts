@@ -99,6 +99,8 @@ export type Command =
   | { type: 'ShufflePieces'; ids: string[] }
   /** Orders a deck/pile by the original deck order or by card name, or reverses its current order. */
   | { type: 'SortDeck'; id: string; by: SortBy }
+  /** Puts a deck's/pile's cards in the given order: `cardIds` lists every card it holds, top first. */
+  | { type: 'ArrangeDeck'; id: string; cardIds: string[] }
   /** Takes a card out of a holder/pile: the top one, the bottom one, or the one at `index` (spread holders). */
   | { type: 'DrawCard'; deckId: string; cardId: string; position: Vec2; faceUp: boolean; fromBottom?: boolean; index?: number }
   /**
@@ -701,6 +703,16 @@ function applyOne(state: TableState, cmd: Command): TableState {
 
     case 'SortDeck':
       return sortDeck(state, cmd.id, cmd.by);
+
+    case 'ArrangeDeck': {
+      const deck = findObject(state, cmd.id);
+      if (!deck || deck.kind !== 'deck' || cmd.cardIds.length !== deck.cards.length) return state;
+      const byId = new Map(deck.cards.map((c) => [c.id, c]));
+      const cards = cmd.cardIds.map((id) => byId.get(id));
+      if (new Set(cmd.cardIds).size !== cards.length || cards.some((c) => !c)) return state;
+      if (cards.every((c, i) => c === deck.cards[i])) return state;
+      return mapObject(state, deck.id, () => ({ ...deck, cards: cards as CardDef[] }));
+    }
 
     case 'DrawCard': {
       const deck = findObject(state, cmd.deckId);
