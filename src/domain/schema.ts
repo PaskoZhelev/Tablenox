@@ -121,7 +121,7 @@ export const stepSchema: z.ZodType<ButtonStep> = z.lazy(() =>
       id,
       objectIds,
       type: z.literal('if'),
-      measure: z.enum(['value', 'top', 'attribute']).optional(),
+      measure: z.enum(['value', 'top', 'any', 'count', 'attribute']).optional(),
       attribute: z.string().max(100).optional(),
       where,
       op: compareOp,

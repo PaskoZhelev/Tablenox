@@ -5,6 +5,8 @@ import { chooseStepCards, focusObject, runButton } from '../canvas/actions';
 import type { ObjectPatch } from '../domain/commands';
 import {
   buttonMaxFontSize,
+  CARD_CHECKS,
+  hasValue,
   createStep,
   describeStep,
   MAX_STEPS,
@@ -71,7 +73,7 @@ const STEP_HINTS: Record<StepType, string> = {
     'Starts, pauses, resets or restarts timers (e.g. start a turn timer when the turn begins). Start also begins a new countdown when one ran out.',
   message:
     'Shows a text after the button ran, e.g. what an automated opponent did. {value} in the text becomes the value of the objects picked below, as it is when this step is reached.',
-  if: 'Checks something on the table when the step is reached (after the steps above it) and runs the steps under Then when it holds, otherwise the ones under Else. Either list can hold any number of steps; the steps after the If run in both cases.',
+  if: 'Checks the table when it is reached: the steps under Then run when the check is true, the ones under Else when it is not. The steps after the If run in both cases.',
   repeat:
     'Runs the steps under it several times, e.g. deal one card to each player 3 times, or as many times as a die shows. Each round sees what the round before did.',
 };
@@ -602,54 +604,50 @@ function StepFields({
       return picker;
     case 'if': {
       const measure = step.measure ?? 'value';
+      const cardCheck = CARD_CHECKS.has(measure);
+      const filter = step.where ?? { attribute: '', op: 'eq' as const, value: '' };
       return (
         <>
           <SelectField
-            label="What to check"
+            label="What should the If check?"
             value={measure}
-            options={[
-              { value: 'value', label: 'A number: die face, counter, how many cards…' },
-              { value: 'top', label: 'Yes / no: the top card has an attribute (e.g. type = enemy)' },
-              { value: 'attribute', label: 'A number written on the top card (e.g. its cost)' },
-            ]}
+            options={IF_CHECKS.map((m) => ({ value: m, label: IF_CHECK_LABELS[m] }))}
             onChange={(next) => {
               const { measure: _m, attribute: _a, where: _w, ...rest } = step;
               onChange({
                 ...rest,
-                ...(next === 'value' ? (step.where ? { where: step.where } : {}) : { measure: next }),
-                ...(next === 'top' ? { where: step.where ?? { attribute: '', op: 'eq', value: '' } } : {}),
+                ...(next === 'value' ? {} : { measure: next }),
+                ...(next === 'top' || next === 'any' || next === 'count' ? { where: filter } : {}),
                 ...(next === 'attribute' ? { attribute: step.attribute ?? '' } : {}),
+                // Objects that the new check can't read are dropped.
+                objectIds: step.objectIds.filter((id) => {
+                  const o = objects.find((x) => x.id === id);
+                  return !!o && (CARD_CHECKS.has(next) ? o.kind === 'deck' || o.kind === 'card' : hasValue(o));
+                }),
               });
             }}
           />
           <p className="hint">{IF_HINTS[measure]}</p>
-          {picker}
-          {measure === 'value' && (
-            <CardFilterFields
-              label="Count only cards with a matching attribute"
-              hint="Holders and piles then count only their cards that match, e.g. how many cards in Hand have type = enemy (a picked loose card counts 1 when it matches)."
-              where={step.where}
-              onChange={(where) => onChange(withWhere(step, where))}
-            />
-          )}
-          {measure === 'top' && (
-            <CardFilterFields
-              label="The top card must have"
-              always
-              hint="The If holds (runs Then) when the top card of every picked holder / pile matches; an empty one doesn’t match. Use the test “Not equal to” for “does not have”."
-              where={step.where}
-              onChange={(where) => onChange(withWhere(step, where ?? { attribute: '', op: 'eq', value: '' }))}
-            />
+          <ObjectPicker
+            label={cardCheck ? 'Holder (or pile / card) to look at' : 'Die, counter, holder… to read'}
+            source
+            ids={step.objectIds}
+            allObjects={objects}
+            pick={pick}
+            onChange={(objectIds) => onChange({ ...step, objectIds })}
+          />
+          {(measure === 'top' || measure === 'any' || measure === 'count') && (
+            <AttributeTest where={filter} onChange={(where) => onChange({ ...step, where })} />
           )}
           {measure === 'attribute' && (
             <TextField
-              label="Attribute name"
+              label="Attribute name (it holds a number, e.g. cost=4)"
               value={step.attribute ?? ''}
               placeholder="e.g. cost"
               onCommit={(attribute) => onChange({ ...step, attribute })}
             />
           )}
-          {measure !== 'top' && (
+          {measure !== 'top' && measure !== 'any' && (
             <>
               <SelectField
                 label="Comparison"
@@ -662,6 +660,9 @@ function StepFields({
               </ValueSource>
             </>
           )}
+          <p className="if-preview" data-testid="if-preview">
+            <span>The check reads:</span> <strong>{describeStep({ objects, annotations: NO_ANNOTATIONS }, step)}</strong>
+          </p>
         </>
       );
     }
@@ -714,82 +715,84 @@ function StepFields({
 }
 
 const COMPARE_LABELS: Record<CompareOp, string> = {
-  eq: 'Equal to (=)',
-  ne: 'Not equal to (≠)',
-  lt: 'Less than (<)',
-  le: 'At most (≤)',
-  gt: 'More than (>)',
-  ge: 'At least (≥)',
+  eq: 'is equal to (=)',
+  ne: 'is not equal to (≠)',
+  lt: 'is less than (<)',
+  le: 'is at most (≤)',
+  gt: 'is more than (>)',
+  ge: 'is at least (≥)',
 };
 
+/** Tests on an attribute's value, which is often a word. */
+const TEST_LABELS: Record<CompareOp, string> = {
+  eq: 'is',
+  ne: 'is not',
+  lt: 'is less than',
+  le: 'is at most',
+  gt: 'is more than',
+  ge: 'is at least',
+};
+
+const NO_ANNOTATIONS: TableState['annotations'] = { strokes: [], text: [] };
+
+const IF_CHECKS: ConditionMeasure[] = ['top', 'any', 'count', 'attribute', 'value'];
+
+const IF_CHECK_LABELS: Record<ConditionMeasure, string> = {
+  top: 'Top card has an attribute',
+  any: 'Any card has an attribute',
+  count: 'Number of cards with an attribute',
+  attribute: 'Number on the top card (e.g. cost)',
+  value: 'Value of a die, counter or holder',
+};
 const IF_HINTS: Record<ConditionMeasure, string> = {
-  value:
-    'Example: If (value of White die) ≥ 5, or If (cards in Deck) = 0. Reads a number from the objects you pick (a die’s face, a counter’s value, how many cards are in a holder or pile, pieces in a bag, tokens in a stack, 1 for a checked box; several are added up) and compares it with a number.',
-  top: 'Example: If the top card of Deck has type = enemy. Looks at the card on top of each holder / pile you pick (or a loose card you pick) and checks one of its attributes. No number to compare: it either matches or not.',
+  top: 'Example: If the top card of Deck has type = enemy. Pick the holder, then write the attribute (type), the test (is) and the value (enemy). Then runs when its top card matches; an empty holder doesn’t.',
+  any: 'Example: If Hand has a card with type = monster. Pick the holder, then write the attribute (type), the test (is) and the value (monster). Then runs when at least one of its cards matches, wherever it lies in the holder.',
+  count:
+    'Example: If (number of cards in Hand with type = enemy) is at least 2. Pick the holder, write the attribute test, then the comparison and the number.',
   attribute:
-    'Example: If (cost of the top card of Market) > 3. Reads a number stored on the top card as an attribute (e.g. cost=4 in the card list) and compares it with a number. A card without it, or with a word instead of a number, counts 0.',
+    'Example: If (cost on the top card of Market) is more than 3. Pick the holder and write the attribute name; its top card’s value is compared with the number. A card without it, or with a word, counts 0.',
+  value:
+    'Example: If (value of White die) is at least 5, or If (value of Deck) = 0 for an empty deck. Reads a die’s face, a counter’s value, how many cards a holder or pile has, the pieces in a bag, the tokens in a stack, 1 for a checked box (several objects are added up).',
 };
 
-/** `step` with the card filter set, or without one. */
-function withWhere<T extends { where?: CardFilter }>(step: T, where: CardFilter | undefined): T {
-  const { where: _w, ...rest } = step;
-  return (where ? { ...rest, where } : rest) as T;
-}
-
-/**
- * A card filter: the attribute, the test and the value. Behind a checkbox (`label`), or `always` shown under `label` as
- * a heading (when the step needs one).
- */
-function CardFilterFields({
-  where,
-  onChange,
-  label = 'Only cards with a matching attribute',
-  hint,
-  always,
-}: {
-  where?: CardFilter;
-  onChange: (where: CardFilter | undefined) => void;
-  label?: string;
-  hint?: string;
-  always?: boolean;
-}) {
+/** "Attribute name" "is / is not / …" "Attribute value", e.g. type is enemy. */
+function AttributeTest({ where, onChange }: { where: CardFilter; onChange: (where: CardFilter) => void }) {
   return (
-    <>
-      {always ? (
-        <span className="pick-heading">{label}</span>
-      ) : (
-        <CheckboxField
-          label={label}
-          checked={!!where}
-          onChange={(on) => onChange(on ? { attribute: '', op: 'eq', value: '' } : undefined)}
-        />
-      )}
-      {where && hint && <p className="hint">{hint}</p>}
-      {where && (
-        <div className="filter-fields">
-          <TextField
-            label="Attribute"
-            value={where.attribute}
-            placeholder="e.g. type"
-            onCommit={(attribute) => onChange({ ...where, attribute })}
-          />
-          <SelectField
-            label="Attribute test"
-            value={where.op}
-            options={COMPARE_OPS.map((op) => ({ value: op, label: COMPARE_LABELS[op] }))}
-            onChange={(op) => onChange({ ...where, op })}
-          />
-          <TextField label="Value" value={where.value} placeholder="e.g. enemy" onCommit={(value) => onChange({ ...where, value })} />
-          <p className="hint">
-            Give cards attributes in their holder’s card list (e.g. type=enemy, cost=3). Numbers compare as numbers; words ignore upper and
-            lower case.
-          </p>
-        </div>
-      )}
-    </>
+    <div className="filter-fields">
+      <TextField
+        label="Attribute name"
+        value={where.attribute}
+        placeholder="e.g. type"
+        onCommit={(attribute) => onChange({ ...where, attribute })}
+      />
+      <SelectField
+        label="Test"
+        value={where.op}
+        options={COMPARE_OPS.map((op) => ({ value: op, label: TEST_LABELS[op] }))}
+        onChange={(op) => onChange({ ...where, op })}
+      />
+      <TextField label="Attribute value" value={where.value} placeholder="e.g. enemy" onCommit={(value) => onChange({ ...where, value })} />
+      <p className="hint">
+        Cards get attributes in their holder’s card list, e.g. type=enemy, cost=3. Upper and lower case don’t matter; numbers compare as
+        numbers.
+      </p>
+    </div>
   );
 }
 
+/** Move / Flip: "Only cards with an attribute" and, when ticked, the attribute test. */
+function CardFilterFields({ where, onChange }: { where?: CardFilter; onChange: (where: CardFilter | undefined) => void }) {
+  return (
+    <>
+      <CheckboxField
+        label="Only cards with an attribute (e.g. type is enemy)"
+        checked={!!where}
+        onChange={(on) => onChange(on ? { attribute: '', op: 'eq', value: '' } : undefined)}
+      />
+      {where && <AttributeTest where={where} onChange={onChange} />}
+    </>
+  );
+}
 /** Step types that can be added in a list inside `depth` blocks (blocks only while there is room to nest). */
 const stepTypesAt = (depth: number) => STEP_TYPES.filter((t) => depth < MAX_DEPTH || (t !== 'if' && t !== 'repeat'));
 
@@ -1023,7 +1026,12 @@ function StepItem({
               );
             return (
               <div key={word} className="step-branch" role="group" aria-label={`${heading} (step ${path})`}>
-                <div className="step-branch-head">{heading}</div>
+                <div className="step-branch-head">
+                  {heading}
+                  {step.type === 'if' && (
+                    <span className="step-branch-note">{k === 0 ? 'runs when the check is true' : 'runs when it is not'}</span>
+                  )}
+                </div>
                 {list.length > 0 ? (
                   <StepList
                     steps={list}

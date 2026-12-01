@@ -45,6 +45,7 @@ import type {
   CardFilter,
   CardObject,
   CheckboxObject,
+  ConditionMeasure,
   CheckStep,
   CounterStep,
   DeckObject,
@@ -274,41 +275,48 @@ export function cardAttributes(state: TableState, card: CardDef | CardObject): C
 const passes = (state: TableState, card: CardDef | CardObject, where: CardFilter | undefined) =>
   !where || matchesFilter(cardAttributes(state, card), where);
 
-/** What an If step measures on its objects as `state` has them (see `ConditionMeasure`). */
+/** Checks of an If step that look at cards (they read holders / piles and loose cards, not dice or counters). */
+export const CARD_CHECKS = new Set<ConditionMeasure>(['top', 'any', 'count', 'attribute']);
+
+/** The cards an If step looks at in `o`: a holder's / pile's cards (top first), or a loose card itself. */
+const cardsIn = (o: TabletopObject | undefined): (CardDef | CardObject)[] => (o?.kind === 'deck' ? o.cards : o?.kind === 'card' ? [o] : []);
+
+/** The number an If step's number checks compare (see `ConditionMeasure`), as `state` has it. */
 export function conditionValue(state: TableState, step: IfStep): number {
   const measure = step.measure ?? 'value';
   let sum = 0;
   for (const id of step.objectIds) {
     const o = state.objects.find((x) => x.id === id);
     if (!o) continue;
-    if (measure === 'value') {
-      if (step.where && o.kind === 'deck') sum += o.cards.filter((c) => passes(state, c, step.where)).length;
-      else if (step.where && o.kind === 'card') sum += passes(state, o, step.where) ? 1 : 0;
-      else sum += objectValue(o);
-      continue;
-    }
-    const top = o.kind === 'deck' ? o.cards[0] : o.kind === 'card' ? o : undefined;
-    if (!top) continue;
-    if (measure === 'top') sum += passes(state, top, step.where) ? 1 : 0;
-    else sum += numericAttribute(cardAttributes(state, top), step.attribute ?? '');
+    const cards = cardsIn(o);
+    if (measure === 'value') sum += objectValue(o);
+    else if (measure === 'attribute') sum += cards[0] ? numericAttribute(cardAttributes(state, cards[0]), step.attribute ?? '') : 0;
+    else sum += cards.filter((c) => passes(state, c, step.where)).length;
   }
   return sum;
 }
 
 /** Whether an If step's condition holds in `state`. */
 export function conditionHolds(state: TableState, step: IfStep): boolean {
-  if (step.measure === 'top') {
-    // Yes / no: every picked holder / pile has a top card that matches (a picked loose card is its own top card).
-    const tops = step.objectIds
-      .map((id) => state.objects.find((x) => x.id === id))
-      .filter((o): o is DeckObject | CardObject => o?.kind === 'deck' || o?.kind === 'card')
-      .map((o) => (o.kind === 'deck' ? o.cards[0] : o));
-    return tops.length > 0 && tops.every((c) => !!c && passes(state, c, step.where));
+  const objects = step.objectIds.map((id) => state.objects.find((x) => x.id === id)).filter((o) => cardsIn(o).length || o?.kind === 'deck');
+  switch (step.measure) {
+    case 'top':
+      // Every picked holder / pile has a top card that matches (an empty one doesn't).
+      return (
+        objects.length > 0 &&
+        objects.every((o) => {
+          const top = cardsIn(o)[0];
+          return !!top && passes(state, top, step.where);
+        })
+      );
+    case 'any':
+      return objects.some((o) => cardsIn(o).some((c) => passes(state, c, step.where)));
+    default: {
+      const right = step.valueFrom ? sumOfValues(state, step.valueFrom) : step.value;
+      return compareNumbers(conditionValue(state, step), step.op, right);
+    }
   }
-  const right = step.valueFrom ? sumOfValues(state, step.valueFrom) : step.value;
-  return compareNumbers(conditionValue(state, step), step.op, right);
 }
-
 /** A message step's text with `{value}` filled in from `state`. */
 export function messageText(state: TableState, step: MessageStep): string {
   if (!step.valueFrom) return step.text;
@@ -321,8 +329,8 @@ export function canPick(step: ButtonStep, field: PickField, o: TabletopObject, b
   if (o.id === buttonId) return false;
   if (field === 'value') return takesValue(step) && hasValue(o);
   if (field === 'target') return hasTargets(step);
-  // An If step only reads cards through a filter or their top card; plain values come from the other kinds.
-  if (step.type === 'if' && o.kind === 'card') return !!step.where || (step.measure ?? 'value') !== 'value';
+  // Card checks read holders, piles and loose cards; "a number on the table" reads everything with a value.
+  if (step.type === 'if') return CARD_CHECKS.has(step.measure ?? 'value') ? o.kind === 'deck' || o.kind === 'card' : hasValue(o);
   return stepAcceptsObject(step.type, o);
 }
 
@@ -1279,7 +1287,7 @@ export function describeStep(state: TableState, step: ButtonStep): string {
     case 'timer':
       return `${TIMER_STEP_VERBS[step.mode]} ${what}`;
     case 'if':
-      if (step.measure === 'top') return `If ${conditionText(state, step)}`;
+      if (step.measure === 'top' || step.measure === 'any') return `If ${conditionText(state, step)}`;
       return `If ${conditionText(state, step)} ${COMPARE_SYMBOLS[step.op]} ${numberText(state, step, step.value)}`;
     case 'repeat': {
       const n = numberText(state, step, step.times);
@@ -1301,13 +1309,18 @@ function conditionText(state: TableState, step: IfStep): string {
         .join(' + ')
     : 'nothing selected';
   const more = step.objectIds.length > 3 ? ` +${step.objectIds.length - 3} more` : '';
+  const has = step.where ? describeFilter(step.where) : '?';
   switch (step.measure ?? 'value') {
     case 'value':
-      return step.where ? `(number of cards in ${what}${more} with ${describeFilter(step.where)})` : `(value of ${what}${more})`;
+      return `(value of ${what}${more})`;
     case 'top':
-      return `the top card of ${what}${more} has ${step.where ? describeFilter(step.where) : '?'}`;
+      return `the top card of ${what}${more} has ${has}`;
+    case 'any':
+      return `${what}${more} has a card with ${has}`;
+    case 'count':
+      return `(number of cards in ${what}${more} with ${has})`;
     case 'attribute':
-      return `(${step.attribute?.trim() || '?'} of the top card of ${what}${more})`;
+      return `(${step.attribute?.trim() || '?'} on the top card of ${what}${more})`;
   }
 }
 

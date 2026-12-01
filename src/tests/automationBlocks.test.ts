@@ -181,10 +181,13 @@ describe('If / else and Repeat', () => {
     const { state, deck, die } = setup();
     expect(describeStep(state, step<IfStep>('if', [die.id], { op: 'ge', value: 5 }))).toBe(`If (value of ${die.name}) ≥ 5`);
     expect(
-      describeStep(state, step<IfStep>('if', [deck.id], { op: 'gt', value: 1, where: { attribute: 'type', op: 'eq', value: 'enemy' } })),
+      describeStep(
+        state,
+        step<IfStep>('if', [deck.id], { measure: 'count', op: 'gt', value: 1, where: { attribute: 'type', op: 'eq', value: 'enemy' } }),
+      ),
     ).toBe('If (number of cards in Deck with type = enemy) > 1');
     expect(describeStep(state, step<IfStep>('if', [deck.id], { measure: 'attribute', attribute: 'cost', op: 'lt', value: 3 }))).toBe(
-      'If (cost of the top card of Deck) < 3',
+      'If (cost on the top card of Deck) < 3',
     );
     expect(describeStep(state, step<RepeatStep>('repeat', [], { times: 1 }))).toBe('Repeat 1 time');
     expect(describeStep(state, step<MessageStep>('message', [], { text: 'Hi', show: 'dialog' }))).toBe('Show “Hi” in a dialog');
@@ -266,33 +269,40 @@ describe('card attributes and filters', () => {
     expect(get<DeckObject>(s, deck.id).cards.map((c) => !!c.faceUp)).toEqual([false, false, false, true, true]);
   });
 
-  it('an If can count matching cards, test the top card or read a number from it', () => {
-    const { state, deck, holder } = setup();
-    const enemy = { attribute: 'type', op: 'eq' as const, value: 'enemy' };
-    const value = (patch: Partial<IfStep>) => conditionValue(state, step<IfStep>('if', [deck.id, holder.id], patch));
-    expect(value({})).toBe(5);
-    expect(value({ where: enemy })).toBe(3);
-    expect(value({ measure: 'top' })).toBe(1); // the empty holder has no top card
-    expect(value({ measure: 'top', where: enemy })).toBe(1);
-    expect(value({ measure: 'top', where: { ...enemy, value: 'ally' } })).toBe(0);
-    expect(value({ measure: 'attribute', attribute: 'COST' })).toBe(1);
-    // The top-card check is yes / no: every picked holder / pile's top card matches (an empty one doesn't).
-    const top = (ids: string[], where: CardFilter = enemy) =>
-      conditionHolds(state, step<IfStep>('if', ids, { measure: 'top', where, op: 'eq', value: 99 }));
-    expect(top([deck.id])).toBe(true);
-    expect(top([deck.id], { ...enemy, op: 'ne' })).toBe(false);
-    expect(top([deck.id, holder.id])).toBe(false);
-    expect(top([])).toBe(false);
+  it('an If asks about the top card, any card, how many cards match, a number on the top card or a value', () => {
+    const { state, deck, holder, die } = setup();
+    const enemy: CardFilter = { attribute: 'type', op: 'eq', value: 'enemy' };
+    const holds = (measure: IfStep['measure'], ids: string[], patch: Partial<IfStep> = {}) =>
+      conditionHolds(state, step<IfStep>('if', ids, { measure, where: enemy, op: 'eq', value: 99, ...patch }));
+    // Deck from the top: C1 enemy, C2 ally, C3 enemy, C4 item, C5 enemy (cost = card number); Holder is empty.
+    expect(holds('top', [deck.id])).toBe(true);
+    expect(holds('top', [deck.id], { where: { ...enemy, value: 'ALLY' } })).toBe(false);
+    expect(holds('top', [deck.id], { where: { ...enemy, op: 'ne' } })).toBe(false);
+    expect(holds('top', [deck.id, holder.id])).toBe(false); // the empty holder has no top card
+    expect(holds('top', [])).toBe(false);
+    expect(holds('any', [deck.id], { where: { ...enemy, value: 'item' } })).toBe(true); // 4th card down
+    expect(holds('any', [deck.id], { where: { ...enemy, value: 'monster' } })).toBe(false);
+    expect(holds('any', [holder.id, deck.id])).toBe(true);
+    expect(holds('any', [holder.id])).toBe(false);
+    expect(holds('count', [deck.id], { op: 'eq', value: 3 })).toBe(true);
+    expect(holds('count', [deck.id], { op: 'ge', value: 4 })).toBe(false);
+    expect(holds('attribute', [deck.id], { attribute: 'COST', op: 'eq', value: 1 })).toBe(true);
+    expect(holds('value', [deck.id, holder.id], { op: 'eq', value: 5 })).toBe(true);
+    expect(conditionValue(state, step<IfStep>('if', [deck.id], { measure: 'count', where: enemy }))).toBe(3);
     expect(describeStep(state, step<IfStep>('if', [deck.id], { measure: 'top', where: enemy }))).toBe(
       'If the top card of Deck has type = enemy',
     );
-    // Cards are only picked for an If that reads them.
+    expect(describeStep(state, step<IfStep>('if', [deck.id], { measure: 'any', where: { ...enemy, value: 'monster' } }))).toBe(
+      'If Deck has a card with type = monster',
+    );
+    // Card checks pick holders, piles and cards; "a number on the table" picks what has a value.
     const card = state.objects.find((o) => o.kind === 'card')!;
     expect(canPick(step('if', []), 'objects', card, 'b')).toBe(false);
+    expect(canPick(step('if', []), 'objects', die, 'b')).toBe(true);
     expect(canPick(step<IfStep>('if', [], { measure: 'top' }), 'objects', card, 'b')).toBe(true);
+    expect(canPick(step<IfStep>('if', [], { measure: 'any' }), 'objects', die, 'b')).toBe(false);
   });
 });
-
 describe('blocks in saved games, copies and merged tokens', () => {
   const nested = (ids: { die: string; deck: string; holder: string; token: string }) => [
     step<IfStep>('if', [ids.die], {

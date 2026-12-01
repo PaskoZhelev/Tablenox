@@ -3090,9 +3090,9 @@ test('automation: If / Repeat blocks, a Show message step, and moving only cards
   await pickStepObject(page, panel, 'Bonus deck');
   await pickStepObject(page, panel, 'Discard', 'Pick destinations on table');
   await commit('Cards or pieces taken from each holder / pile / bag (empty = all)', '1');
-  await panel.getByLabel('Only cards with a matching attribute').check();
-  await commit('Attribute', 'type');
-  await commit('Value', 'gold');
+  await panel.getByLabel('Only cards with an attribute (e.g. type is enemy)').check();
+  await commit('Attribute name', 'type');
+  await commit('Attribute value', 'gold');
   await expect
     .poll(() => obj(page, 'Button', 'o.steps'))
     .toMatchObject([
