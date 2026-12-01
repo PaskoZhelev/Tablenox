@@ -3068,7 +3068,7 @@ test('automation: If / Repeat blocks, a Show message step, and moving only cards
   await addStep('If / else');
   await pickStepObject(page, panel, 'White die 1');
   await panel.getByLabel('Comparison').selectOption('ge');
-  await commit('Compare with', '5');
+  await commit('Fixed number', '5');
   await expect(panel.getByRole('button', { name: 'If (value of White die 1) ≥ 5' })).toBeVisible();
   await panel.getByLabel('Add a step to Then (step 2)').selectOption('message');
   const text = panel.getByRole('textbox', { name: 'Text', exact: true });

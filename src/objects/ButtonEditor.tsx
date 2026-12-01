@@ -179,18 +179,20 @@ function ValueSource({
   pick,
   onChange,
   children,
+  label = 'Number to use',
 }: {
   step: ValueStep;
   objects: TabletopObject[];
   pick: { buttonId: ObjectId; stepId: string };
   onChange: (next: ValueStep) => void;
   children: ReactNode;
+  label?: string;
 }) {
   const fromTable = step.valueFrom !== undefined;
   return (
     <>
       <SelectField
-        label="Number to use"
+        label={label}
         value={fromTable ? 'table' : 'typed'}
         options={[
           { value: 'typed', label: 'A fixed number (enter it below)' },
@@ -603,50 +605,70 @@ function StepFields({
       return (
         <>
           <SelectField
-            label="Check"
+            label="What to check"
             value={measure}
             options={[
-              { value: 'value', label: 'The value of objects (dice, counters, number of cards…)' },
-              { value: 'top', label: 'The top card of holders / piles' },
-              { value: 'attribute', label: 'A number on the top card (an attribute)' },
+              { value: 'value', label: 'A number: die face, counter, how many cards…' },
+              { value: 'top', label: 'Yes / no: the top card has an attribute (e.g. type = enemy)' },
+              { value: 'attribute', label: 'A number written on the top card (e.g. its cost)' },
             ]}
             onChange={(next) => {
-              const { measure: _m, attribute: _a, ...rest } = step;
+              const { measure: _m, attribute: _a, where: _w, ...rest } = step;
               onChange({
                 ...rest,
-                ...(next === 'value' ? {} : { measure: next }),
+                ...(next === 'value' ? (step.where ? { where: step.where } : {}) : { measure: next }),
+                ...(next === 'top' ? { where: step.where ?? { attribute: '', op: 'eq', value: '' } } : {}),
                 ...(next === 'attribute' ? { attribute: step.attribute ?? '' } : {}),
               });
             }}
           />
+          <p className="hint">{IF_HINTS[measure]}</p>
           {picker}
-          {measure === 'attribute' ? (
+          {measure === 'value' && (
+            <CardFilterFields
+              label="Count only cards with a matching attribute"
+              hint="Holders and piles then count only their cards that match, e.g. how many cards in Hand have type = enemy (a picked loose card counts 1 when it matches)."
+              where={step.where}
+              onChange={(where) => onChange(withWhere(step, where))}
+            />
+          )}
+          {measure === 'top' && (
+            <CardFilterFields
+              label="The top card must have"
+              always
+              hint="The If holds (runs Then) when the top card of every picked holder / pile matches; an empty one doesn’t match. Use the test “Not equal to” for “does not have”."
+              where={step.where}
+              onChange={(where) => onChange(withWhere(step, where ?? { attribute: '', op: 'eq', value: '' }))}
+            />
+          )}
+          {measure === 'attribute' && (
             <TextField
               label="Attribute name"
               value={step.attribute ?? ''}
               placeholder="e.g. cost"
               onCommit={(attribute) => onChange({ ...step, attribute })}
             />
-          ) : (
-            <CardFilterFields where={step.where} onChange={(where) => onChange(withWhere(step, where))} />
           )}
-          <SelectField
-            label="Comparison"
-            value={step.op}
-            options={COMPARE_OPS.map((op) => ({ value: op, label: COMPARE_LABELS[op] }))}
-            onChange={(op) => onChange({ ...step, op })}
-          />
-          <ValueSource step={step} objects={objects} pick={pick} onChange={onChange}>
-            <NumberField label="Compare with" value={step.value} onCommit={(value) => onChange({ ...step, value: value ?? 0 })} />
-          </ValueSource>
-          <p className="hint">{IF_HINTS[measure]}</p>
+          {measure !== 'top' && (
+            <>
+              <SelectField
+                label="Comparison"
+                value={step.op}
+                options={COMPARE_OPS.map((op) => ({ value: op, label: COMPARE_LABELS[op] }))}
+                onChange={(op) => onChange({ ...step, op })}
+              />
+              <ValueSource step={step} objects={objects} pick={pick} onChange={onChange} label="Compare with">
+                <NumberField label="Fixed number" value={step.value} onCommit={(value) => onChange({ ...step, value: value ?? 0 })} />
+              </ValueSource>
+            </>
+          )}
         </>
       );
     }
     case 'repeat':
       return (
         <>
-          <ValueSource step={step} objects={objects} pick={pick} onChange={onChange}>
+          <ValueSource step={step} objects={objects} pick={pick} onChange={onChange} label="How many times">
             <NumberField
               label="Times"
               value={step.times}
@@ -702,10 +724,10 @@ const COMPARE_LABELS: Record<CompareOp, string> = {
 
 const IF_HINTS: Record<ConditionMeasure, string> = {
   value:
-    'Adds up the values of the objects: a die’s face, a counter’s value, the cards in a holder or pile, the pieces in a bag, the tokens in a stack, 1 for a checked box. With a filter, holders and piles count only their matching cards (and a picked card counts 1 when it matches).',
-  top: 'Counts the picked holders and piles whose top card matches the filter (without a filter: that have a top card). A picked loose card counts when it matches.',
+    'Example: If (value of White die) ≥ 5, or If (cards in Deck) = 0. Reads a number from the objects you pick (a die’s face, a counter’s value, how many cards are in a holder or pile, pieces in a bag, tokens in a stack, 1 for a checked box; several are added up) and compares it with a number.',
+  top: 'Example: If the top card of Deck has type = enemy. Looks at the card on top of each holder / pile you pick (or a loose card you pick) and checks one of its attributes. No number to compare: it either matches or not.',
   attribute:
-    'Adds up the attribute of the top card of each picked holder or pile (and of picked loose cards). A card without it, or with a word instead of a number, counts 0.',
+    'Example: If (cost of the top card of Market) > 3. Reads a number stored on the top card as an attribute (e.g. cost=4 in the card list) and compares it with a number. A card without it, or with a word instead of a number, counts 0.',
 };
 
 /** `step` with the card filter set, or without one. */
@@ -714,15 +736,35 @@ function withWhere<T extends { where?: CardFilter }>(step: T, where: CardFilter 
   return (where ? { ...rest, where } : rest) as T;
 }
 
-/** "Only cards with a matching attribute": the attribute, the test and the value. */
-function CardFilterFields({ where, onChange }: { where?: CardFilter; onChange: (where: CardFilter | undefined) => void }) {
+/**
+ * A card filter: the attribute, the test and the value. Behind a checkbox (`label`), or `always` shown under `label` as
+ * a heading (when the step needs one).
+ */
+function CardFilterFields({
+  where,
+  onChange,
+  label = 'Only cards with a matching attribute',
+  hint,
+  always,
+}: {
+  where?: CardFilter;
+  onChange: (where: CardFilter | undefined) => void;
+  label?: string;
+  hint?: string;
+  always?: boolean;
+}) {
   return (
     <>
-      <CheckboxField
-        label="Only cards with a matching attribute"
-        checked={!!where}
-        onChange={(on) => onChange(on ? { attribute: '', op: 'eq', value: '' } : undefined)}
-      />
+      {always ? (
+        <span className="pick-heading">{label}</span>
+      ) : (
+        <CheckboxField
+          label={label}
+          checked={!!where}
+          onChange={(on) => onChange(on ? { attribute: '', op: 'eq', value: '' } : undefined)}
+        />
+      )}
+      {where && hint && <p className="hint">{hint}</p>}
       {where && (
         <div className="filter-fields">
           <TextField

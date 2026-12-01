@@ -297,6 +297,14 @@ export function conditionValue(state: TableState, step: IfStep): number {
 
 /** Whether an If step's condition holds in `state`. */
 export function conditionHolds(state: TableState, step: IfStep): boolean {
+  if (step.measure === 'top') {
+    // Yes / no: every picked holder / pile has a top card that matches (a picked loose card is its own top card).
+    const tops = step.objectIds
+      .map((id) => state.objects.find((x) => x.id === id))
+      .filter((o): o is DeckObject | CardObject => o?.kind === 'deck' || o?.kind === 'card')
+      .map((o) => (o.kind === 'deck' ? o.cards[0] : o));
+    return tops.length > 0 && tops.every((c) => !!c && passes(state, c, step.where));
+  }
   const right = step.valueFrom ? sumOfValues(state, step.valueFrom) : step.value;
   return compareNumbers(conditionValue(state, step), step.op, right);
 }
@@ -1271,6 +1279,7 @@ export function describeStep(state: TableState, step: ButtonStep): string {
     case 'timer':
       return `${TIMER_STEP_VERBS[step.mode]} ${what}`;
     case 'if':
+      if (step.measure === 'top') return `If ${conditionText(state, step)}`;
       return `If ${conditionText(state, step)} ${COMPARE_SYMBOLS[step.op]} ${numberText(state, step, step.value)}`;
     case 'repeat': {
       const n = numberText(state, step, step.times);
@@ -1292,12 +1301,11 @@ function conditionText(state: TableState, step: IfStep): string {
         .join(' + ')
     : 'nothing selected';
   const more = step.objectIds.length > 3 ? ` +${step.objectIds.length - 3} more` : '';
-  const where = step.where ? ` where ${describeFilter(step.where)}` : '';
   switch (step.measure ?? 'value') {
     case 'value':
-      return step.where ? `(cards of ${what}${more}${where})` : `(value of ${what}${more})`;
+      return step.where ? `(number of cards in ${what}${more} with ${describeFilter(step.where)})` : `(value of ${what}${more})`;
     case 'top':
-      return `(top card of ${what}${more}${where})`;
+      return `the top card of ${what}${more} has ${step.where ? describeFilter(step.where) : '?'}`;
     case 'attribute':
       return `(${step.attribute?.trim() || '?'} of the top card of ${what}${more})`;
   }

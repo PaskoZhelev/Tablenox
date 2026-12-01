@@ -3,6 +3,7 @@ import { applyCommand } from '../domain/commands';
 import {
   canPick,
   cardAttributes,
+  conditionHolds,
   conditionValue,
   createStep,
   describeStep,
@@ -21,6 +22,7 @@ import type {
   ButtonObject,
   ButtonStep,
   CardDef,
+  CardFilter,
   CardObject,
   CounterObject,
   DeckObject,
@@ -180,7 +182,7 @@ describe('If / else and Repeat', () => {
     expect(describeStep(state, step<IfStep>('if', [die.id], { op: 'ge', value: 5 }))).toBe(`If (value of ${die.name}) ≥ 5`);
     expect(
       describeStep(state, step<IfStep>('if', [deck.id], { op: 'gt', value: 1, where: { attribute: 'type', op: 'eq', value: 'enemy' } })),
-    ).toBe('If (cards of Deck where type = enemy) > 1');
+    ).toBe('If (number of cards in Deck with type = enemy) > 1');
     expect(describeStep(state, step<IfStep>('if', [deck.id], { measure: 'attribute', attribute: 'cost', op: 'lt', value: 3 }))).toBe(
       'If (cost of the top card of Deck) < 3',
     );
@@ -274,6 +276,16 @@ describe('card attributes and filters', () => {
     expect(value({ measure: 'top', where: enemy })).toBe(1);
     expect(value({ measure: 'top', where: { ...enemy, value: 'ally' } })).toBe(0);
     expect(value({ measure: 'attribute', attribute: 'COST' })).toBe(1);
+    // The top-card check is yes / no: every picked holder / pile's top card matches (an empty one doesn't).
+    const top = (ids: string[], where: CardFilter = enemy) =>
+      conditionHolds(state, step<IfStep>('if', ids, { measure: 'top', where, op: 'eq', value: 99 }));
+    expect(top([deck.id])).toBe(true);
+    expect(top([deck.id], { ...enemy, op: 'ne' })).toBe(false);
+    expect(top([deck.id, holder.id])).toBe(false);
+    expect(top([])).toBe(false);
+    expect(describeStep(state, step<IfStep>('if', [deck.id], { measure: 'top', where: enemy }))).toBe(
+      'If the top card of Deck has type = enemy',
+    );
     // Cards are only picked for an If that reads them.
     const card = state.objects.find((o) => o.kind === 'card')!;
     expect(canPick(step('if', []), 'objects', card, 'b')).toBe(false);

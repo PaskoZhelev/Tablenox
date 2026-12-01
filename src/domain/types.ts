@@ -476,10 +476,10 @@ export interface TimerStep extends StepBase {
 }
 
 /**
- * What an If step measures on its objects (`objectIds`): `value` = their values added up (`objectValue`; with `where`,
- * holders / piles count their matching cards and a loose card counts 1 when it matches); `top` = how many of the
- * holders / piles have a top card (matching `where`, a loose card counts as its own top card); `attribute` = the
- * numeric `attribute` of those top cards added up.
+ * What an If step checks on its objects (`objectIds`): `value` = their values added up (`objectValue`; with `where`,
+ * holders / piles count their matching cards and a loose card counts 1 when it matches), compared with the number;
+ * `top` = yes / no: the top card of every picked holder / pile (or a picked loose card) matches `where` (`op` / `value`
+ * unused); `attribute` = the numeric `attribute` of those top cards added up, compared with the number.
  */
 export type ConditionMeasure = 'value' | 'top' | 'attribute';
 
