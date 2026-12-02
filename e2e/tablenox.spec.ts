@@ -3607,14 +3607,24 @@ test('hand: added per game; cards dragged onto it go in, move along it, and come
   const right = (await page.getByTestId('hand-resize-e').boundingBox())!;
   await drag(page, { x: right.x + right.width / 2, y: right.y + right.height / 2 }, -50, 0);
   await expect.poll(() => look().then((l) => l?.width)).toBe(Math.round(w0) - 100);
-  // The look popover: a see-through panel with just an outline; Reset brings the default size and look back.
-  await panel.getByRole('button', { name: 'Hand panel look' }).click();
+  // The settings popover: a see-through panel with just an outline; Reset brings the default size and look back.
+  await panel.getByRole('button', { name: 'Hand settings' }).click();
   await panel.getByRole('button', { name: 'Outline only' }).click();
   await expect.poll(() => look().then((l) => [l?.opacity, l?.outlineOpacity])).toEqual([0, 0.6]);
   expect(await panel.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(22, 27, 34, 0)');
   await panel.getByRole('button', { name: 'Reset' }).click();
   await expect.poll(look).toBeUndefined();
   expect(Math.round(await rowH())).toBe(Math.round(h0));
+  // Card rotation and "Rotate cards to match the hand", as for holders.
+  const handProp = (expr: string) =>
+    storeState<unknown>(page, `(s) => { const o = s.history.present.objects.find(o => o.hand); return ${expr}; }`);
+  await panel.getByRole('button', { name: '180°' }).click();
+  await expect.poll(() => handProp('o.cardRotation')).toBe(180);
+  await panel.getByRole('checkbox', { name: 'Rotate cards to match the hand' }).uncheck();
+  await expect.poll(() => handProp('o.alignRotation')).toBe(false);
+  await panel.getByRole('checkbox', { name: 'Rotate cards to match the hand' }).check();
+  await panel.getByRole('button', { name: '0°', exact: true }).click();
+  await expect.poll(() => handProp('[o.cardRotation ?? null, o.alignRotation ?? null]')).toEqual([null, null]);
   await page.keyboard.press('Escape');
   await switchMode(page, 'play');
   const handNames = () => storeState<string[]>(page, '(s) => s.history.present.objects.find(o => o.hand).cards.map(c => c.name).reverse()');
@@ -3673,7 +3683,8 @@ test('hand: added per game; cards dragged onto it go in, move along it, and come
   await bCard.dblclick();
   await expect(bCard).not.toHaveAttribute('data-face-down');
   await expect(bCard.getByRole('img', { name: 'Card back' })).toHaveCount(0);
-  // Resting the mouse on a card shows it enlarged like on the table: at its deck's hover-zoom size, in the card's proportions.
+  // Resting the mouse on a card shows it enlarged like on the table (its deck's hover zoom, the card's proportions), but
+  // beside the card and at most 360 px.
   await page.mouse.move(10, 400);
   await expect(page.getByTestId('card-preview')).toHaveCount(0);
   await storeState(
@@ -3686,11 +3697,33 @@ test('hand: added per game; cards dragged onto it go in, move along it, and come
   await expect(preview).toHaveAttribute('data-zoom', 'large');
   const shown = (await preview.boundingBox())!;
   const size = await obj<{ w: number; h: number }>(page, 'Bonus deck', '({ w: o.cardWidth ?? o.width, h: o.cardHeight ?? o.height })');
-  expect(Math.round(Math.max(shown.width, shown.height))).toBe(520);
+  expect(Math.round(Math.max(shown.width, shown.height))).toBe(360);
   expect(shown.width / shown.height).toBeCloseTo(size.w / size.h, 2);
-  expect(shown.y + shown.height).toBeLessThan(bAt.y);
+  expect(shown.x + shown.width <= bAt.x || shown.x >= bAt.x + bAt.width).toBe(true);
   await page.mouse.move(10, 400);
   await expect(preview).toHaveCount(0);
+
+  // With a card rotation, the hand shows its cards turned (a quarter turn: lying sideways).
+  await storeState(
+    page,
+    "(s) => { const h = s.history.present.objects.find(o => o.hand); s.dispatch({ type: 'UpdateObject', id: h.id, patch: { cardRotation: 90 } }); }",
+  );
+  await expect
+    .poll(async () => {
+      const r = (await bCard.boundingBox())!;
+      return r.width > r.height;
+    })
+    .toBe(true);
+  await storeState(
+    page,
+    "(s) => { const h = s.history.present.objects.find(o => o.hand); s.dispatch({ type: 'UpdateObject', id: h.id, patch: { cardRotation: undefined } }); }",
+  );
+  await expect
+    .poll(async () => {
+      const r = (await bCard.boundingBox())!;
+      return r.width < r.height;
+    })
+    .toBe(true);
 
   // Dragged out of the hand, the card lands on the table where it is dropped (and keeps the side it had).
   const canvas = (await page.getByTestId('table-canvas').boundingBox())!;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyCommand } from '../domain/commands';
+import { applyCommand, type Command } from '../domain/commands';
 import { createStep, planButton } from '../domain/buttons';
 import { sceneBounds } from '../domain/geometry';
 import {
@@ -14,7 +14,7 @@ import {
   turnHandCommand,
 } from '../domain/hand';
 import { pointInObject } from '../domain/holders';
-import { createObject, handOf } from '../domain/objects';
+import { cardTurnOf, createObject, handOf } from '../domain/objects';
 import { seededSource } from '../domain/random';
 import { parseGame } from '../domain/schema';
 import { HAND_CARD_HEIGHT_RANGE, HAND_PANEL_WIDTH_RANGE } from '../domain/types';
@@ -106,6 +106,29 @@ describe('the hand', () => {
     expect(turnHandCommand(t.handNow(), false)).toBeNull();
     t.apply(turnHandCommand(t.handNow(), true));
     expect(t.handNow().cards.map((c) => c.faceUp)).toEqual([true, true]);
+  });
+
+  it('keeps a card’s angle when it doesn’t rotate cards to match, and gives it back on the table', () => {
+    const t = setup();
+    const turned = () => {
+      const card = t.draw();
+      t.apply({ type: 'UpdateObject', id: card.id, patch: { rotation: 180 } });
+      t.apply(putIntoHandCommand(t.s.objects, t.handNow(), [card.id]));
+      return t.handNow().cards[0];
+    };
+    // Matching (the default): it lies upright in the hand and comes out upright.
+    const upright = turned();
+    expect(upright).not.toHaveProperty('rotation');
+    const first = takeFromHandCommand(t.handNow(), upright.id, { x: 0, y: 0 }) as Extract<Command, { type: 'DrawCard' }>;
+    t.apply(first);
+    expect(t.s.objects.find((o) => o.id === first.cardId)?.rotation).toBe(0);
+    t.apply({ type: 'UpdateObject', id: t.handNow().id, patch: { alignRotation: false } });
+    const kept = turned();
+    expect(kept.rotation).toBe(180);
+    expect(cardTurnOf(t.handNow(), kept)).toBe(180);
+    const out = takeFromHandCommand(t.handNow(), kept.id, { x: 0, y: 0 }) as Extract<Command, { type: 'DrawCard' }>;
+    t.apply(out);
+    expect(t.s.objects.find((o) => o.id === out.cardId)?.rotation).toBe(180);
   });
 
   it('is not on the table: not hit, not counted for Fit everything; it survives a save and load', () => {

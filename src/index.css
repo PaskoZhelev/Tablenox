@@ -625,6 +625,17 @@ input[type='color'] {
   width: 240px;
   padding: 6px 8px 8px;
 }
+.hand-look-title {
+  margin-top: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+.hand-look .hint {
+  margin: 0;
+}
 .hand-tab {
   left: 50%;
   transform: translateX(-50%);
@@ -687,15 +698,21 @@ input[type='color'] {
 .hand-card {
   position: absolute;
   top: 6px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  transition: transform 0.12s;
+}
+/* The card itself, centred in its place and turned as it lies in the hand */
+.hand-card-inner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   border-radius: 6px;
   overflow: hidden;
   box-shadow:
     0 0 0 1px rgba(0, 0, 0, 0.35),
     -2px 2px 6px rgba(0, 0, 0, 0.35);
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  transition: transform 0.12s;
 }
 .hand-card:hover {
   transform: translateY(-8px);

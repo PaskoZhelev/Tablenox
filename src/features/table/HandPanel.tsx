@@ -2,12 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AssetThumb } from '../../components/AssetThumb';
 import { Dropdown } from '../../components/Dropdown';
-import { ColorField, NumberField, OpacityField } from '../../components/fields';
+import { CheckboxField, ColorField, NumberField, OpacityField } from '../../components/fields';
 import { Icon } from '../../components/Icon';
 import { pickedIds } from '../../domain/buttons';
 import { cardTextColor } from '../../domain/cards';
 import { handPanelCommand, handPanelLook, handRow } from '../../domain/hand';
-import { drawnFaceUp, handOf, ownerDeckOf, resolveCardLook } from '../../domain/objects';
+import { cardTurnOf, drawnFaceUp, handOf, normalizeAngle, ownerDeckOf, resolveCardLook } from '../../domain/objects';
+import { rotatedBox } from '../../domain/rules';
 import { findStep } from '../../domain/steps';
 import {
   HAND_CARD_HEIGHT_RANGE,
@@ -51,18 +52,32 @@ const RESIZE_EDGES: readonly ResizeEdge[] = ['n', 'w', 'e', 'nw', 'ne'];
 interface Placed {
   card: CardDef;
   left: number;
+  /** Width of the card's place in the row: the box around the card as it is turned. */
   width: number;
+  /** The card's own size in the row (before it is turned) and how far it is turned (clockwise degrees). */
+  cardW: number;
+  cardH: number;
+  turn: number;
   backAssetId?: string;
   backColor: string;
 }
 
-/** Lays the row out left to right; when the cards don't fit, they overlap evenly (like a hand of cards). */
-function layout(objects: TabletopObject[], hand: DeckObject, rowWidth: number, cardH: number): Placed[] {
+/**
+ * Lays the row out left to right; when the cards don't fit, they overlap evenly (like a hand of cards). Every card is
+ * turned as it lies in the hand (`cardTurnOf`) and sized so the box around it is `rowH` tall.
+ */
+function layout(objects: TabletopObject[], hand: DeckObject, rowWidth: number, rowH: number): Placed[] {
   const sized = handRow(hand).map((card) => {
     const look = resolveCardLook(card, hand, ownerDeckOf(objects, card.id));
+    const turn = cardTurnOf(hand, card);
+    const box = rotatedBox({ width: look.width, height: look.height }, turn);
+    const scale = rowH / box.height;
     return {
       card,
-      width: Math.max(30, Math.round((cardH * look.width) / look.height)),
+      width: Math.max(30, Math.round(box.width * scale)),
+      cardW: look.width * scale,
+      cardH: look.height * scale,
+      turn,
       backAssetId: look.backAssetId,
       backColor: look.backColor,
     };
@@ -79,10 +94,22 @@ function layout(objects: TabletopObject[], hand: DeckObject, rowWidth: number, c
   });
 }
 
-/** A card of the hand, showing the side it lies on (as it comes out onto the table). */
-function HandCard({ placed, height, faceDown }: { placed: Placed; height: number; faceDown: boolean }) {
-  const { card, width } = placed;
-  const size = Math.max(width, height);
+/** A card of the hand, turned as it lies there and showing the side it lies on (as it comes out onto the table). */
+function HandCard({ placed, faceDown }: { placed: Placed; faceDown: boolean }) {
+  const { cardW, cardH, turn } = placed;
+  return (
+    <span
+      className="hand-card-inner"
+      style={{ width: cardW, height: cardH, transform: `translate(-50%, -50%)${turn ? ` rotate(${turn}deg)` : ''}` }}
+    >
+      <HandCardSide placed={placed} faceDown={faceDown} />
+    </span>
+  );
+}
+
+function HandCardSide({ placed, faceDown }: { placed: Placed; faceDown: boolean }) {
+  const { card, cardW: width, cardH: height } = placed;
+  const size = Math.round(Math.max(width, height));
   if (faceDown) {
     if (placed.backAssetId) {
       return (
@@ -314,6 +341,11 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
     const cmd = handPanelCommand(hand, change);
     if (cmd) useTableStore.getState().dispatch(cmd, { coalesceKey });
   };
+  const setHandCardRotation = (deg: number) => {
+    const cardRotation = normalizeAngle(Math.round(deg)) || undefined;
+    if (cardRotation !== hand.cardRotation)
+      useTableStore.getState().dispatch({ type: 'UpdateObject', id: hand.id, patch: { cardRotation } });
+  };
   const width = resizing?.width ?? look.width;
   const rows: (Placed & { leaving?: boolean })[] =
     outgoing && !placed.some((p) => p.card.id === outgoing.card.id)
@@ -368,9 +400,39 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
         {picking && <span className="hand-hint">{picked ? 'Picked: click to remove' : 'Click to pick the hand'}</span>}
         <span className="hand-tools">
           {mode === 'edit' && (
-            <Dropdown label="Hand panel look" button={<Icon name="palette" size={16} />} align="right">
+            <Dropdown label="Hand settings" button={<Icon name="sliders" size={16} />} align="right">
               {() => (
                 <div className="hand-look" onClick={(e) => e.stopPropagation()}>
+                  <span className="hand-look-title">Cards</span>
+                  <NumberField
+                    label="Card rotation in the hand (°)"
+                    value={hand.cardRotation ?? 0}
+                    onCommit={(deg) => setHandCardRotation(deg ?? 0)}
+                  />
+                  <div className="button-row" role="group" aria-label="Card rotation presets">
+                    {[0, 90, 180, 270].map((deg) => (
+                      <button
+                        key={deg}
+                        type="button"
+                        className={`btn btn-small ${(hand.cardRotation ?? 0) === deg ? 'is-active' : ''}`}
+                        aria-pressed={(hand.cardRotation ?? 0) === deg}
+                        onClick={() => setHandCardRotation(deg)}
+                      >
+                        {deg}°
+                      </button>
+                    ))}
+                  </div>
+                  <CheckboxField
+                    label="Rotate cards to match the hand"
+                    checked={hand.alignRotation !== false}
+                    onChange={(on) =>
+                      useTableStore
+                        .getState()
+                        .dispatch({ type: 'UpdateObject', id: hand.id, patch: { alignRotation: on ? undefined : false } })
+                    }
+                  />
+                  <p className="hint">Off: a card keeps the angle it had on the table, and comes out at it.</p>
+                  <span className="hand-look-title">Panel</span>
                   <NumberField
                     label="Card height (px)"
                     value={look.cardHeight}
@@ -512,7 +574,7 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
                 leaving ? undefined : () => useTableStore.getState().dispatch({ type: 'FlipDeckCard', deckId: hand.id, cardId: card.id })
               }
             >
-              <HandCard placed={row} height={cardH} faceDown={faceDown} />
+              <HandCard placed={row} faceDown={faceDown} />
             </div>
           );
         })}
