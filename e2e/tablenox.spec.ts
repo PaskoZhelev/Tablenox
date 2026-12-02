@@ -3593,8 +3593,30 @@ test('hand: added per game; cards dragged onto it go in, move along it, and come
   await page.getByRole('button', { name: 'Add object' }).click();
   await expect(palette.getByRole('menuitem', { name: 'Hand' })).toBeDisabled();
   await page.keyboard.press('Escape');
-  await switchMode(page, 'play');
 
+  // Edit mode: dragging the panel's top edge sizes its cards, a side edge its width (both sides, it stays centred).
+  const look = () =>
+    storeState<Record<string, number | string> | undefined>(page, '(s) => s.history.present.objects.find(o => o.hand).panel');
+  const rowH = async () => (await panel.getByRole('list', { name: 'Cards in hand' }).boundingBox())!.height;
+  const h0 = await rowH();
+  const top = (await page.getByTestId('hand-resize-n').boundingBox())!;
+  await drag(page, { x: top.x + top.width / 2, y: top.y + top.height / 2 }, 0, -40);
+  await expect.poll(look).toEqual({ cardHeight: 152 });
+  expect(Math.round((await rowH()) - h0)).toBe(40);
+  const w0 = (await panel.boundingBox())!.width;
+  const right = (await page.getByTestId('hand-resize-e').boundingBox())!;
+  await drag(page, { x: right.x + right.width / 2, y: right.y + right.height / 2 }, -50, 0);
+  await expect.poll(() => look().then((l) => l?.width)).toBe(Math.round(w0) - 100);
+  // The look popover: a see-through panel with just an outline; Reset brings the default size and look back.
+  await panel.getByRole('button', { name: 'Hand panel look' }).click();
+  await panel.getByRole('button', { name: 'Outline only' }).click();
+  await expect.poll(() => look().then((l) => [l?.opacity, l?.outlineOpacity])).toEqual([0, 0.6]);
+  expect(await panel.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgba(22, 27, 34, 0)');
+  await panel.getByRole('button', { name: 'Reset' }).click();
+  await expect.poll(look).toBeUndefined();
+  expect(Math.round(await rowH())).toBe(Math.round(h0));
+  await page.keyboard.press('Escape');
+  await switchMode(page, 'play');
   const handNames = () => storeState<string[]>(page, '(s) => s.history.present.objects.find(o => o.hand).cards.map(c => c.name).reverse()');
   const cardPos = async (name: string) => {
     const box = (await page.getByTestId('table-canvas').boundingBox())!;
@@ -3673,6 +3695,50 @@ test('hand: added per game; cards dragged onto it go in, move along it, and come
   await page.mouse.click((await objectScreenPos(page, 'Bonus deck')).x, (await objectScreenPos(page, 'Bonus deck')).y, { button: 'right' });
   await page.getByRole('menu', { name: 'Bonus deck menu' }).getByRole('menuitem', { name: 'Gather & reset deck' }).click();
   await expect.poll(handNames).toEqual([]);
+});
+
+test('hand on a phone: a card dragged out of the hand with a finger follows it onto the table', async ({ browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'touch input is dispatched through the Chromium DevTools protocol');
+  const context = await browser.newContext({ viewport: { width: 412, height: 839 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+  const page = await context.newPage();
+  const errors = collectConsoleErrors(page);
+  const cdp = await context.newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, i) => ({ x: p.x, y: p.y, id: i + 1 })) });
+  await page.goto('/');
+  await addSampleAndPlay(page);
+  // A hand holding the deck's top two cards.
+  await storeState(
+    page,
+    `(s) => {
+      const d = s.history.present.objects.find(o => o.name === 'Bonus deck');
+      s.dispatch({ type: 'Batch', commands: [
+        { type: 'UpdateObject', id: d.id, patch: { cards: d.cards.slice(2) } },
+        { type: 'AddObject', object: { ...d, id: 'hand-e2e', name: 'Hand', hand: true, label: '', cards: d.cards.slice(0, 2), initialCards: [] } },
+      ] });
+      s.setUi({ handOpen: true });
+    }`,
+  );
+  const row = page.getByTestId('hand-panel').getByRole('list', { name: 'Cards in hand' });
+  await expect(row.getByRole('listitem')).toHaveCount(2);
+  const name = await storeState<string>(page, '(s) => s.history.present.objects.find(o => o.hand).cards[0].name');
+  const from = (await row.getByRole('listitem', { name }).boundingBox())!;
+  const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+  const canvas = (await page.getByTestId('table-canvas').boundingBox())!;
+  const drop = { x: canvas.x + canvas.width / 2, y: canvas.y + canvas.height * 0.3 };
+  await touch('touchStart', [start]);
+  for (let i = 1; i <= 20; i++)
+    await touch('touchMove', [{ x: start.x + ((drop.x - start.x) * i) / 20, y: start.y + ((drop.y - start.y) * i) / 20 }]);
+  await touch('touchEnd', []);
+  await expect.poll(() => storeState<number>(page, '(s) => s.history.present.objects.find(o => o.hand).cards.length')).toBe(1);
+  const landed = await storeState<{ x: number; y: number }>(
+    page,
+    `(s) => { const o = s.history.present.objects.find(o => o.kind === 'card' && o.name === ${JSON.stringify(name)}); const c = s.camera; return { x: (o.position.x + o.width / 2) * c.scale + c.x, y: (o.position.y + o.height / 2) * c.scale + c.y }; }`,
+  );
+  expect(Math.abs(canvas.x + landed.x - drop.x)).toBeLessThan(4);
+  expect(Math.abs(canvas.y + landed.y - drop.y)).toBeLessThan(4);
+  expect(errors).toEqual([]);
+  await context.close();
 });
 
 test('automation: a Click a button step runs another button as part of the click, as one undo step', async ({ page }) => {

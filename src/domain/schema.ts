@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { countSteps, MAX_STEPS } from './steps';
 import {
+  HAND_CARD_HEIGHT_RANGE,
+  HAND_PANEL_WIDTH_RANGE,
   HOLDER_SHAPES,
   MAX_REPEAT,
   MAX_TIMER_SECONDS,
@@ -164,6 +166,16 @@ const deckSchema = z.object({
   individualBacks: z.boolean().optional(),
   isPile: z.boolean(),
   hand: z.boolean().optional(),
+  panel: z
+    .object({
+      cardHeight: z.number().min(HAND_CARD_HEIGHT_RANGE[0]).max(HAND_CARD_HEIGHT_RANGE[1]).optional(),
+      width: z.number().min(HAND_PANEL_WIDTH_RANGE[0]).max(HAND_PANEL_WIDTH_RANGE[1]).optional(),
+      color: color.optional(),
+      opacity: z.number().min(0).max(1).optional(),
+      outlineColor: color.optional(),
+      outlineOpacity: z.number().min(0).max(1).optional(),
+    })
+    .optional(),
   cardsZ: finite.optional(),
   layout: z.enum(['stack', 'spread']).optional(),
   spreadAlign: z.enum(['start', 'center', 'end']).optional(),

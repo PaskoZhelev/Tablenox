@@ -1,14 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AssetThumb } from '../../components/AssetThumb';
 import { Dropdown } from '../../components/Dropdown';
+import { ColorField, NumberField, OpacityField } from '../../components/fields';
 import { Icon } from '../../components/Icon';
 import { pickedIds } from '../../domain/buttons';
 import { cardTextColor } from '../../domain/cards';
-import { handRow } from '../../domain/hand';
+import { handPanelCommand, handPanelLook, handRow } from '../../domain/hand';
 import { drawnFaceUp, handOf, ownerDeckOf, resolveCardLook } from '../../domain/objects';
 import { findStep } from '../../domain/steps';
-import type { CardDef, DeckObject, TabletopObject } from '../../domain/types';
+import {
+  HAND_CARD_HEIGHT_RANGE,
+  HAND_PANEL_WIDTH_RANGE,
+  type CardDef,
+  type DeckObject,
+  type HandPanelLook,
+  type TabletopObject,
+} from '../../domain/types';
 import { pickOnTable } from '../../canvas/actions';
+import { isLightColor } from '../../canvas/colors';
 import {
   HAND_CARD_ATTR,
   HAND_ROW_ATTR,
@@ -22,10 +32,17 @@ import {
 } from '../../canvas/handActions';
 import { useTableStore } from '../../state/tableStore';
 
-/** Height of a card in the hand row, in pixels. */
-const CARD_H = 112;
 const GAP = 6;
 const DRAG_SLOP = 5;
+/** Room the row leaves above and below its cards (they rise a little when hovered). */
+const ROW_PAD = 8;
+/** Height of the panel without its cards: header, padding, border. */
+const PANEL_CHROME_H = 50;
+/** Part of the window height the cards may take at most, so a big hand still fits on a small screen. */
+const MAX_SCREEN_SHARE = 0.4;
+
+type ResizeEdge = 'n' | 'w' | 'e' | 'nw' | 'ne';
+const RESIZE_EDGES: readonly ResizeEdge[] = ['n', 'w', 'e', 'nw', 'ne'];
 
 interface Placed {
   card: CardDef;
@@ -34,10 +51,10 @@ interface Placed {
 }
 
 /** Lays the row out left to right; when the cards don't fit, they overlap evenly (like a hand of cards). */
-function layout(objects: TabletopObject[], hand: DeckObject, rowWidth: number): Placed[] {
+function layout(objects: TabletopObject[], hand: DeckObject, rowWidth: number, cardH: number): Placed[] {
   const sized = handRow(hand).map((card) => {
     const look = resolveCardLook(card, hand, ownerDeckOf(objects, card.id));
-    return { card, width: Math.max(30, Math.round((CARD_H * look.width) / look.height)) };
+    return { card, width: Math.max(30, Math.round((cardH * look.width) / look.height)) };
   });
   if (sized.length === 0) return [];
   const natural = sized.reduce((sum, c) => sum + c.width, 0) + GAP * (sized.length - 1);
@@ -51,15 +68,30 @@ function layout(objects: TabletopObject[], hand: DeckObject, rowWidth: number): 
   });
 }
 
-function HandCard({ card, width, faceDown, zoom }: { card: CardDef; width: number; faceDown: boolean; zoom: boolean }) {
+function HandCard({
+  card,
+  width,
+  height,
+  faceDown,
+  zoom,
+}: {
+  card: CardDef;
+  width: number;
+  height: number;
+  faceDown: boolean;
+  zoom: boolean;
+}) {
   return (
     <>
       {card.faceAssetId ? (
         <span className="hand-card-face" style={{ background: card.faceColor }}>
-          <AssetThumb assetId={card.faceAssetId} size={Math.max(width, CARD_H)} label={card.name} zoom={zoom} />
+          <AssetThumb assetId={card.faceAssetId} size={Math.max(width, height)} label={card.name} zoom={zoom} />
         </span>
       ) : (
-        <span className="hand-card-face hand-card-text" style={{ background: card.faceColor, color: cardTextColor(card.faceText) }}>
+        <span
+          className="hand-card-face hand-card-text"
+          style={{ background: card.faceColor, color: cardTextColor(card.faceText), fontSize: Math.max(11, Math.round(height * 0.13)) }}
+        >
           {card.faceText || card.name}
         </span>
       )}
@@ -87,8 +119,15 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
   const tableDragging = useTableStore((s) => !!s.draggingId);
   const picking = useTableStore((s) => s.picking);
   const rowRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const [rowWidth, setRowWidth] = useState(600);
+  const [screenH, setScreenH] = useState(() => window.innerHeight);
   const [reorder, setReorder] = useState<{ id: string; slot: number } | null>(null);
+  // A card being taken out keeps its (hidden) element until the pointer is released: a touch's events go to the element
+  // it started on, and once that is removed they no longer reach the window, where Konva follows the drag.
+  const [outgoing, setOutgoing] = useState<(Placed & { index: number }) | null>(null);
+  // Size shown while an edge of the panel is dragged in Edit mode (saved on release).
+  const [resizing, setResizing] = useState<{ cardHeight: number; width: number } | null>(null);
   const drag = useRef<{ id: string; pointerId: number; x: number; y: number; moved: boolean; slot: number | null } | null>(null);
   const stopDrag = useRef<() => void>(() => undefined);
 
@@ -102,15 +141,30 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
     return () => ro?.disconnect();
   }, [open, hasHand]);
 
+  useEffect(() => {
+    const onResize = () => setScreenH(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const look = hand ? handPanelLook(hand) : null;
+  const cardH = Math.round(
+    Math.min(resizing?.cardHeight ?? look?.cardHeight ?? 0, Math.max(HAND_CARD_HEIGHT_RANGE[0], screenH * MAX_SCREEN_SHARE)),
+  );
+
   // Toasts move up above the open hand.
   const shown = hasHand && open;
   useEffect(() => {
     document.body.classList.toggle('has-hand', shown);
-    return () => document.body.classList.remove('has-hand');
-  }, [shown]);
+    document.body.style.setProperty('--hand-h', `${cardH + ROW_PAD + PANEL_CHROME_H}px`);
+    return () => {
+      document.body.classList.remove('has-hand');
+      document.body.style.removeProperty('--hand-h');
+    };
+  }, [shown, cardH]);
   useEffect(() => () => stopDrag.current(), []);
 
-  if (!hand) return null;
+  if (!hand || !look) return null;
   const n = hand.cards.length;
   const button = picking ? objects.find((o) => o.id === picking.buttonId) : undefined;
   const step = picking && button?.kind === 'button' ? findStep(button.steps, picking.stepId) : undefined;
@@ -130,7 +184,7 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
     );
   }
 
-  const placed = layout(objects, hand, rowWidth);
+  const placed = layout(objects, hand, rowWidth, cardH);
   const marker = reorder?.slot ?? (tableDragging ? handDrop : null);
   const markerX =
     marker === null
@@ -159,6 +213,11 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
       }
       // Out of the row: the card comes out onto the table and keeps following the pointer there.
       cleanup();
+      const index = placed.findIndex((p) => p.card.id === d.id);
+      if (index >= 0) {
+        flushSync(() => setOutgoing({ ...placed[index], index }));
+        keepOutgoingUntilRelease(ev.pointerType === 'touch');
+      }
       takeFromHandAt(d.id, { x: ev.clientX, y: ev.clientY }, ev);
     };
     const up = (ev: PointerEvent) => {
@@ -181,19 +240,161 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
     stopDrag.current = cleanup;
   };
 
+  /** Drops the hidden element of the card taken out once the pointer is released (a touch: once every finger is up). */
+  const keepOutgoingUntilRelease = (touch: boolean) => {
+    const events = touch ? (['touchend', 'touchcancel'] as const) : (['pointerup', 'pointercancel'] as const);
+    const release = (ev: Event) => {
+      if ('touches' in ev && (ev as TouchEvent).touches.length > 0) return;
+      done();
+    };
+    const done = () => {
+      events.forEach((t) => window.removeEventListener(t, release));
+      setOutgoing(null);
+      stopDrag.current = () => undefined;
+    };
+    events.forEach((t) => window.addEventListener(t, release));
+    stopDrag.current = done;
+  };
+
+  const startResize = (e: React.PointerEvent<HTMLElement>, edge: ResizeEdge) => {
+    if (e.button !== 0 || !panelRef.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    const start = { x: e.clientX, y: e.clientY, width: panelRef.current.getBoundingClientRect().width, cardHeight: cardH };
+    let size = { cardHeight: start.cardHeight, width: Math.round(start.width) };
+    const move = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      const dx = ev.clientX - start.x;
+      const dy = ev.clientY - start.y;
+      // The panel stays centred, so a side edge moves both sides.
+      const width = edge.includes('e') ? start.width + 2 * dx : edge.includes('w') ? start.width - 2 * dx : start.width;
+      const cardHeight = edge.includes('n') ? start.cardHeight - dy : start.cardHeight;
+      size = {
+        width: Math.round(Math.min(HAND_PANEL_WIDTH_RANGE[1], Math.max(HAND_PANEL_WIDTH_RANGE[0], width))),
+        cardHeight: Math.round(Math.min(HAND_CARD_HEIGHT_RANGE[1], Math.max(HAND_CARD_HEIGHT_RANGE[0], cardHeight))),
+      };
+      setResizing(size);
+    };
+    const end = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+      setResizing(null);
+      const current = handOf(useTableStore.getState().history.present.objects);
+      const change: HandPanelLook = {};
+      if (edge.includes('n')) change.cardHeight = size.cardHeight;
+      if (edge !== 'n') change.width = size.width;
+      const cmd = current && ev.type === 'pointerup' ? handPanelCommand(current, change) : null;
+      if (cmd) useTableStore.getState().dispatch(cmd);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  };
+
+  const editLook = (change: HandPanelLook, coalesceKey?: string) => {
+    const cmd = handPanelCommand(hand, change);
+    if (cmd) useTableStore.getState().dispatch(cmd, { coalesceKey });
+  };
+  const width = resizing?.width ?? look.width;
+  const rows: (Placed & { leaving?: boolean })[] =
+    outgoing && !placed.some((p) => p.card.id === outgoing.card.id)
+      ? [...placed.slice(0, outgoing.index), { ...outgoing, leaving: true }, ...placed.slice(outgoing.index)]
+      : placed;
+  const lightPanel = look.opacity >= 0.5 && isLightColor(look.color);
+
   return (
     <section
-      className={`hand-panel ${besideDrawer ? 'beside-drawer' : ''} ${picking ? 'is-pickable' : ''} ${picked ? 'is-picked' : ''}`}
+      ref={panelRef}
+      className={`hand-panel ${besideDrawer ? 'beside-drawer' : ''} ${picking ? 'is-pickable' : ''} ${picked ? 'is-picked' : ''} ${lightPanel ? 'is-light' : ''} ${look.opacity === 0 ? 'is-clear' : ''} ${resizing ? 'is-resizing' : ''}`}
+      style={{
+        maxWidth: width,
+        background: withAlpha(look.color, look.opacity),
+        borderColor: withAlpha(look.outlineColor, look.outlineOpacity),
+      }}
       aria-label="Hand"
       data-testid="hand-panel"
       onClick={picking ? () => pickOnTable([hand.id], 'toggle') : undefined}
     >
+      {mode === 'edit' &&
+        !picking &&
+        RESIZE_EDGES.map((edge) => (
+          <span
+            key={edge}
+            className={`hand-resize hand-resize-${edge}`}
+            data-testid={`hand-resize-${edge}`}
+            title={
+              edge === 'n' ? 'Drag to change the card size' : edge.length === 1 ? 'Drag to change the width' : 'Drag to change the size'
+            }
+            aria-hidden="true"
+            onPointerDown={(e) => startResize(e, edge)}
+          />
+        ))}
       <div className="hand-head">
         <span className="hand-title">
           <Icon name="hand" size={14} /> Hand ({n})
         </span>
         {picking && <span className="hand-hint">{picked ? 'Picked: click to remove' : 'Click to pick the hand'}</span>}
         <span className="hand-tools">
+          {mode === 'edit' && (
+            <Dropdown label="Hand panel look" button={<Icon name="palette" size={16} />} align="right">
+              {() => (
+                <div className="hand-look" onClick={(e) => e.stopPropagation()}>
+                  <NumberField
+                    label="Card height (px)"
+                    value={look.cardHeight}
+                    min={HAND_CARD_HEIGHT_RANGE[0]}
+                    max={HAND_CARD_HEIGHT_RANGE[1]}
+                    onCommit={(v) => v !== null && editLook({ cardHeight: v })}
+                  />
+                  <NumberField
+                    label="Widest (px)"
+                    value={look.width}
+                    min={HAND_PANEL_WIDTH_RANGE[0]}
+                    max={HAND_PANEL_WIDTH_RANGE[1]}
+                    onCommit={(v) => v !== null && editLook({ width: v })}
+                  />
+                  <ColorField label="Panel colour" value={look.color} onChange={(color) => editLook({ color }, `handColor:${hand.id}`)} />
+                  <OpacityField
+                    label="Panel opacity"
+                    value={look.opacity}
+                    onChange={(opacity) => editLook({ opacity }, `handOpacity:${hand.id}`)}
+                  />
+                  <ColorField
+                    label="Outline colour"
+                    value={look.outlineColor}
+                    onChange={(outlineColor) => editLook({ outlineColor }, `handOutlineColor:${hand.id}`)}
+                  />
+                  <OpacityField
+                    label="Outline opacity"
+                    value={look.outlineOpacity}
+                    onChange={(outlineOpacity) => editLook({ outlineOpacity }, `handOutlineOpacity:${hand.id}`)}
+                  />
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      title="See-through panel with a clear outline"
+                      onClick={() => editLook({ opacity: 0, outlineOpacity: Math.max(look.outlineOpacity, 0.6) })}
+                    >
+                      Outline only
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-small"
+                      disabled={!hand.panel}
+                      onClick={() => useTableStore.getState().dispatch({ type: 'UpdateObject', id: hand.id, patch: { panel: undefined } })}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </div>
+              )}
+            </Dropdown>
+          )}
           <Dropdown label="Hand menu" button={<Icon name="more" size={16} />} align="right">
             {(close) => (
               <div className="menu-list">
@@ -239,6 +440,7 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
       <div
         ref={rowRef}
         className={`hand-row ${marker !== null ? 'is-drop-target' : ''}`}
+        style={{ height: cardH + ROW_PAD }}
         role="list"
         aria-label="Cards in hand"
         {...{ [HAND_ROW_ATTR]: '' }}
@@ -248,23 +450,40 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
             {mode === 'play' ? 'Drag cards here to take them into your hand' : 'Drag cards here for a starting hand'}
           </p>
         )}
-        {placed.map(({ card, left, width }) => (
+        {rows.map(({ card, left, width, leaving }) => (
           <div
             key={card.id}
-            role="listitem"
-            aria-label={card.name}
-            className={`hand-card ${reorder?.id === card.id ? 'is-dragging' : ''}`}
-            style={{ left, width, height: CARD_H }}
-            title={`${card.name}: drag onto the table to play it, or along the hand to move it`}
-            {...{ [HAND_CARD_ATTR]: '' }}
-            onPointerDown={(e) => onPointerDown(e, card.id)}
-            onDoubleClick={() => useTableStore.getState().dispatch({ type: 'FlipDeckCard', deckId: hand.id, cardId: card.id })}
+            role={leaving ? undefined : 'listitem'}
+            aria-label={leaving ? undefined : card.name}
+            aria-hidden={leaving || undefined}
+            className={`hand-card ${reorder?.id === card.id ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''}`}
+            style={{ left, width, height: cardH }}
+            title={leaving ? undefined : `${card.name}: drag onto the table to play it, or along the hand to move it`}
+            {...(leaving ? {} : { [HAND_CARD_ATTR]: '' })}
+            onPointerDown={leaving ? undefined : (e) => onPointerDown(e, card.id)}
+            onDoubleClick={
+              leaving ? undefined : () => useTableStore.getState().dispatch({ type: 'FlipDeckCard', deckId: hand.id, cardId: card.id })
+            }
           >
-            <HandCard card={card} width={width} faceDown={!drawnFaceUp(hand, card)} zoom={!reorder && !tableDragging} />
+            <HandCard
+              card={card}
+              width={width}
+              height={cardH}
+              faceDown={!drawnFaceUp(hand, card)}
+              zoom={!reorder && !tableDragging && !leaving}
+            />
           </div>
         ))}
         {markerX !== null && <span className="hand-marker" style={{ left: markerX }} aria-hidden="true" />}
       </div>
     </section>
   );
+}
+
+/** CSS colour for `#rrggbb` at opacity `alpha` (other colour strings are used as they are). */
+function withAlpha(hex: string, alpha: number): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const v = parseInt(m[1], 16);
+  return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${alpha})`;
 }

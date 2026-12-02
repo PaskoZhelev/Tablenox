@@ -2,11 +2,21 @@ import { describe, expect, it } from 'vitest';
 import { applyCommand } from '../domain/commands';
 import { createStep, planButton } from '../domain/buttons';
 import { sceneBounds } from '../domain/geometry';
-import { createHand, handRow, moveInHandCommand, putIntoHandCommand, takeFromHandCommand } from '../domain/hand';
+import {
+  createHand,
+  DEFAULT_HAND_PANEL,
+  handPanelCommand,
+  handPanelLook,
+  handRow,
+  moveInHandCommand,
+  putIntoHandCommand,
+  takeFromHandCommand,
+} from '../domain/hand';
 import { pointInObject } from '../domain/holders';
 import { createObject, handOf } from '../domain/objects';
 import { seededSource } from '../domain/random';
 import { parseGame } from '../domain/schema';
+import { HAND_CARD_HEIGHT_RANGE, HAND_PANEL_WIDTH_RANGE } from '../domain/types';
 import type { ButtonStep, CardObject, DeckObject, MoveStep, TableState, TokenObject } from '../domain/types';
 import { fixtureGame, tableOf } from './fixtures';
 
@@ -124,5 +134,17 @@ describe('the hand', () => {
     t.apply(planButton(t.s, { ...button, steps: [move([bag.id])] }, seededSource(1)));
     expect(t.row()).toEqual(['Card']);
     expect((t.s.objects.find((o) => o.id === bag.id) as { items: { id: string }[] }).items.map((i) => i.id)).toEqual([token.id]);
+  });
+
+  it('keeps its panel size within limits, changes only what differs, and saves its look', () => {
+    const t = setup();
+    expect(handPanelLook(t.handNow())).toEqual(DEFAULT_HAND_PANEL);
+    t.apply(handPanelCommand(t.handNow(), { cardHeight: 9999, width: 10, opacity: 0 }));
+    expect(t.handNow().panel).toEqual({ cardHeight: HAND_CARD_HEIGHT_RANGE[1], width: HAND_PANEL_WIDTH_RANGE[0], opacity: 0 });
+    expect(handPanelLook(t.handNow())).toMatchObject({ color: DEFAULT_HAND_PANEL.color, opacity: 0 });
+    expect(handPanelCommand(t.handNow(), { opacity: 0 })).toBeNull();
+    t.apply(handPanelCommand(t.handNow(), { outlineColor: '#ff0000' }));
+    const saved = parseGame(JSON.parse(JSON.stringify({ ...t.g, objects: t.s.objects })));
+    expect((handOf(saved.objects) as DeckObject).panel).toEqual({ ...t.handNow().panel, outlineColor: '#ff0000' });
   });
 });

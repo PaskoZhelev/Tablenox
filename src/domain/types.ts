@@ -149,6 +149,8 @@ export interface DeckObject extends BaseObject {
    * of on the table, so it has no place there (not drawn, hit, box-selected or counted for *Fit everything*).
    */
   hand?: boolean;
+  /** The hand only: size and look of the hand panel (missing fields = the defaults, see `handPanelLook`). */
+  panel?: HandPanelLook;
   /**
    * Holders only: where their cards are drawn among the cards of the other holders on the same board (higher = on
    * top; missing = 0, then by `zIndex`). Raised when cards are dropped in or the holder is brought to the front, so
@@ -197,6 +199,24 @@ export interface DeckObject extends BaseObject {
   cardWidth?: number;
   cardHeight?: number;
 }
+
+/** Size and look of the hand panel (screen pixels, so it is the same whatever the camera does). */
+export interface HandPanelLook {
+  /** Height of the cards in the panel. */
+  cardHeight?: number;
+  /** Widest the panel gets; it stays centred and never gets wider than the screen. */
+  width?: number;
+  /** Background colour and its opacity (0–1; 0 = see-through). */
+  color?: string;
+  opacity?: number;
+  /** Outline colour and its opacity (0–1; 0 = no outline). */
+  outlineColor?: string;
+  outlineOpacity?: number;
+}
+
+/** Limits of `HandPanelLook.cardHeight` / `width`, in pixels. */
+export const HAND_CARD_HEIGHT_RANGE = [60, 400] as const;
+export const HAND_PANEL_WIDTH_RANGE = [280, 4000] as const;
 
 export const TOKEN_SHAPES = [
   'circle',

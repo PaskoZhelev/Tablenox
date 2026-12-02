@@ -544,6 +544,87 @@ input[type='color'] {
 .hand-panel.beside-drawer {
   right: 360px;
 }
+.hand-panel.is-clear {
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.hand-panel.is-clear .hand-head {
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+}
+.hand-panel.is-light .hand-head,
+.hand-panel.is-light .hand-head .hud-btn {
+  color: #1f2328;
+}
+.hand-panel.is-light .hand-empty {
+  color: #57606a;
+  border-color: rgba(0, 0, 0, 0.25);
+}
+/* Edit mode: drag an edge to change the card size (top) or the width (sides) */
+.hand-resize {
+  position: absolute;
+  z-index: 1;
+  touch-action: none;
+}
+.hand-resize-n {
+  top: -5px;
+  left: 14px;
+  right: 14px;
+  height: 10px;
+  cursor: ns-resize;
+}
+.hand-resize-w,
+.hand-resize-e {
+  top: 14px;
+  bottom: 0;
+  width: 10px;
+  cursor: ew-resize;
+}
+.hand-resize-w {
+  left: -5px;
+}
+.hand-resize-e {
+  right: -5px;
+}
+.hand-resize-nw,
+.hand-resize-ne {
+  top: -6px;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--accent);
+  border-radius: 3px;
+  background: var(--panel-2);
+}
+.hand-resize-nw {
+  left: -6px;
+  cursor: nwse-resize;
+}
+.hand-resize-ne {
+  right: -6px;
+  cursor: nesw-resize;
+}
+.hand-resize-n::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0.7;
+}
+.hand-panel.is-resizing,
+.hand-panel:has(.hand-resize:hover) {
+  outline: 1px dashed var(--accent);
+}
+.hand-look {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 240px;
+  padding: 6px 8px 8px;
+}
 .hand-tab {
   left: 50%;
   transform: translateX(-50%);
@@ -622,6 +703,10 @@ input[type='color'] {
 .hand-card.is-dragging {
   opacity: 0.4;
 }
+.hand-card.is-leaving {
+  visibility: hidden;
+  pointer-events: none;
+}
 .hand-card-face {
   display: flex;
   align-items: center;
@@ -666,7 +751,7 @@ input[type='color'] {
   pointer-events: none;
 }
 .has-hand .toasts {
-  bottom: 170px;
+  bottom: calc(var(--hand-h, 160px) + 10px);
 }
 @media (max-width: 640px) {
   .hand-panel {

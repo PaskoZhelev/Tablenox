@@ -7,7 +7,46 @@ import type { Command } from './commands';
 import { newId } from './ids';
 import { createObject, sortByStacking } from './objects';
 import { drawCardCommand } from './rules';
-import type { DeckObject, TabletopObject, Vec2 } from './types';
+import {
+  HAND_CARD_HEIGHT_RANGE,
+  HAND_PANEL_WIDTH_RANGE,
+  type DeckObject,
+  type HandPanelLook,
+  type TabletopObject,
+  type Vec2,
+} from './types';
+
+/** What the hand panel looks like when its `panel` fields are missing: a dark, slightly see-through bar. */
+export const DEFAULT_HAND_PANEL: Required<HandPanelLook> = {
+  cardHeight: 112,
+  width: 980,
+  color: '#161b22',
+  opacity: 0.86,
+  outlineColor: '#ffffff',
+  outlineOpacity: 0.08,
+};
+
+const clamp = (n: number, [min, max]: readonly [number, number]) => Math.min(max, Math.max(min, Math.round(n)));
+
+/** The hand panel's size and look, defaults filled in. */
+export function handPanelLook(hand: DeckObject): Required<HandPanelLook> {
+  const look = { ...DEFAULT_HAND_PANEL, ...stripUndefined(hand.panel ?? {}) };
+  return { ...look, cardHeight: clamp(look.cardHeight, HAND_CARD_HEIGHT_RANGE), width: clamp(look.width, HAND_PANEL_WIDTH_RANGE) };
+}
+
+function stripUndefined<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
+}
+
+/** Changes some of the hand panel's size / look fields (sizes kept within their limits). Null when nothing changes. */
+export function handPanelCommand(hand: DeckObject, change: HandPanelLook): Command | null {
+  const panel: HandPanelLook = { ...hand.panel, ...change };
+  if (change.cardHeight !== undefined) panel.cardHeight = clamp(change.cardHeight, HAND_CARD_HEIGHT_RANGE);
+  if (change.width !== undefined) panel.width = clamp(change.width, HAND_PANEL_WIDTH_RANGE);
+  const before = hand.panel ?? {};
+  const same = (Object.keys(panel) as (keyof HandPanelLook)[]).every((k) => panel[k] === before[k]);
+  return same ? null : { type: 'UpdateObject', id: hand.id, patch: { panel } };
+}
 
 /** A new, empty hand (its place on the table only matters for automation steps that put cards "next to" it). */
 export function createHand(center: Vec2, zIndex: number): DeckObject {
