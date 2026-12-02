@@ -403,83 +403,89 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
             <Dropdown label="Hand settings" button={<Icon name="sliders" size={16} />} align="right">
               {() => (
                 <div className="hand-look" onClick={(e) => e.stopPropagation()}>
-                  <span className="hand-look-title">Cards</span>
-                  <NumberField
-                    label="Card rotation in the hand (°)"
-                    value={hand.cardRotation ?? 0}
-                    onCommit={(deg) => setHandCardRotation(deg ?? 0)}
-                  />
-                  <div className="button-row" role="group" aria-label="Card rotation presets">
-                    {[0, 90, 180, 270].map((deg) => (
-                      <button
-                        key={deg}
-                        type="button"
-                        className={`btn btn-small ${(hand.cardRotation ?? 0) === deg ? 'is-active' : ''}`}
-                        aria-pressed={(hand.cardRotation ?? 0) === deg}
-                        onClick={() => setHandCardRotation(deg)}
-                      >
-                        {deg}°
-                      </button>
-                    ))}
+                  <div className="hand-look-group" role="group" aria-label="Cards">
+                    <span className="hand-look-title">Cards</span>
+                    <NumberField
+                      label="Card rotation in the hand (°)"
+                      value={hand.cardRotation ?? 0}
+                      onCommit={(deg) => setHandCardRotation(deg ?? 0)}
+                    />
+                    <div className="button-row" role="group" aria-label="Card rotation presets">
+                      {[0, 90, 180, 270].map((deg) => (
+                        <button
+                          key={deg}
+                          type="button"
+                          className={`btn btn-small ${(hand.cardRotation ?? 0) === deg ? 'is-active' : ''}`}
+                          aria-pressed={(hand.cardRotation ?? 0) === deg}
+                          onClick={() => setHandCardRotation(deg)}
+                        >
+                          {deg}°
+                        </button>
+                      ))}
+                    </div>
+                    <CheckboxField
+                      label="Rotate cards to match the hand"
+                      checked={hand.alignRotation !== false}
+                      onChange={(on) =>
+                        useTableStore
+                          .getState()
+                          .dispatch({ type: 'UpdateObject', id: hand.id, patch: { alignRotation: on ? undefined : false } })
+                      }
+                    />
+                    <p className="hint">Off: a card keeps the angle it had on the table, and comes out at it.</p>
                   </div>
-                  <CheckboxField
-                    label="Rotate cards to match the hand"
-                    checked={hand.alignRotation !== false}
-                    onChange={(on) =>
-                      useTableStore
-                        .getState()
-                        .dispatch({ type: 'UpdateObject', id: hand.id, patch: { alignRotation: on ? undefined : false } })
-                    }
-                  />
-                  <p className="hint">Off: a card keeps the angle it had on the table, and comes out at it.</p>
-                  <span className="hand-look-title">Panel</span>
-                  <NumberField
-                    label="Card height (px)"
-                    value={look.cardHeight}
-                    min={HAND_CARD_HEIGHT_RANGE[0]}
-                    max={HAND_CARD_HEIGHT_RANGE[1]}
-                    onCommit={(v) => v !== null && editLook({ cardHeight: v })}
-                  />
-                  <NumberField
-                    label="Widest (px)"
-                    value={look.width}
-                    min={HAND_PANEL_WIDTH_RANGE[0]}
-                    max={HAND_PANEL_WIDTH_RANGE[1]}
-                    onCommit={(v) => v !== null && editLook({ width: v })}
-                  />
-                  <ColorField label="Panel colour" value={look.color} onChange={(color) => editLook({ color }, `handColor:${hand.id}`)} />
-                  <OpacityField
-                    label="Panel opacity"
-                    value={look.opacity}
-                    onChange={(opacity) => editLook({ opacity }, `handOpacity:${hand.id}`)}
-                  />
-                  <ColorField
-                    label="Outline colour"
-                    value={look.outlineColor}
-                    onChange={(outlineColor) => editLook({ outlineColor }, `handOutlineColor:${hand.id}`)}
-                  />
-                  <OpacityField
-                    label="Outline opacity"
-                    value={look.outlineOpacity}
-                    onChange={(outlineOpacity) => editLook({ outlineOpacity }, `handOutlineOpacity:${hand.id}`)}
-                  />
-                  <div className="button-row">
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      title="See-through panel with a clear outline"
-                      onClick={() => editLook({ opacity: 0, outlineOpacity: Math.max(look.outlineOpacity, 0.6) })}
-                    >
-                      Outline only
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-small"
-                      disabled={!hand.panel}
-                      onClick={() => useTableStore.getState().dispatch({ type: 'UpdateObject', id: hand.id, patch: { panel: undefined } })}
-                    >
-                      Reset
-                    </button>
+                  <div className="hand-look-group" role="group" aria-label="Panel">
+                    <span className="hand-look-title">Panel</span>
+                    <NumberField
+                      label="Card height (px)"
+                      value={look.cardHeight}
+                      min={HAND_CARD_HEIGHT_RANGE[0]}
+                      max={HAND_CARD_HEIGHT_RANGE[1]}
+                      onCommit={(v) => v !== null && editLook({ cardHeight: v })}
+                    />
+                    <NumberField
+                      label="Widest (px)"
+                      value={look.width}
+                      min={HAND_PANEL_WIDTH_RANGE[0]}
+                      max={HAND_PANEL_WIDTH_RANGE[1]}
+                      onCommit={(v) => v !== null && editLook({ width: v })}
+                    />
+                    <ColorField label="Panel colour" value={look.color} onChange={(color) => editLook({ color }, `handColor:${hand.id}`)} />
+                    <OpacityField
+                      label="Panel opacity"
+                      value={look.opacity}
+                      onChange={(opacity) => editLook({ opacity }, `handOpacity:${hand.id}`)}
+                    />
+                    <ColorField
+                      label="Outline colour"
+                      value={look.outlineColor}
+                      onChange={(outlineColor) => editLook({ outlineColor }, `handOutlineColor:${hand.id}`)}
+                    />
+                    <OpacityField
+                      label="Outline opacity"
+                      value={look.outlineOpacity}
+                      onChange={(outlineOpacity) => editLook({ outlineOpacity }, `handOutlineOpacity:${hand.id}`)}
+                    />
+                    <div className="button-row">
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        title="See-through panel with a clear outline"
+                        onClick={() => editLook({ opacity: 0, outlineOpacity: Math.max(look.outlineOpacity, 0.6) })}
+                      >
+                        Outline only
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-small"
+                        disabled={!hand.panel}
+                        onClick={() =>
+                          useTableStore.getState().dispatch({ type: 'UpdateObject', id: hand.id, patch: { panel: undefined } })
+                        }
+                      >
+                        Reset
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}

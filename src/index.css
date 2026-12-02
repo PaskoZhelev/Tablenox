@@ -619,11 +619,17 @@ input[type='color'] {
   outline: 1px dashed var(--accent);
 }
 .hand-look {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 6px 20px;
+  width: min(500px, calc(100vw - 32px));
+  padding: 6px 8px 8px;
+}
+.hand-look-group {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: 240px;
-  padding: 6px 8px 8px;
+  min-width: 0;
 }
 .hand-look-title {
   margin-top: 4px;
@@ -672,9 +678,15 @@ input[type='color'] {
   display: flex;
   margin-left: auto;
 }
+/* The hand's popovers open just above the panel, lined up with its right edge (not their button), so they stay on screen. */
+.hand-panel .dropdown {
+  position: static;
+}
 .hand-panel .dropdown-panel {
   top: auto;
   bottom: calc(100% + 6px);
+  /* Between the top bar and the hand: the panel opens upwards and must not run off the screen. */
+  max-height: calc(100dvh - var(--hand-h, 170px) - var(--hud-top-h, 40px) - 36px);
 }
 .hand-row {
   position: relative;
