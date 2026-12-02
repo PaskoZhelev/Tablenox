@@ -336,6 +336,17 @@ export function Toolbar() {
   return (
     <div className="hud-tools-wrap">
       <div className="hud-tools" role="toolbar" aria-label="Tools" aria-orientation="vertical">
+        {/* At the top, where the collapsed column's "Show tools" button sits, so it opens and closes in one place. */}
+        <button
+          type="button"
+          className="hud-btn"
+          aria-label="Collapse tools"
+          title="Collapse tools"
+          onClick={() => setUi({ toolbarOpen: false })}
+        >
+          <Icon name="chevronLeft" size={18} />
+        </button>
+        <span className="hud-sep-h" />
         {mode === 'edit' && (
           <>
             <button
@@ -440,16 +451,6 @@ export function Toolbar() {
           <Icon name={cameraLocked ? 'moveOff' : 'move'} size={18} />
         </button>
         {freePlaceButton}
-        <span className="hud-sep-h" />
-        <button
-          type="button"
-          className="hud-btn"
-          aria-label="Collapse tools"
-          title="Collapse tools"
-          onClick={() => setUi({ toolbarOpen: false })}
-        >
-          <Icon name="chevronLeft" size={18} />
-        </button>
       </div>
       {optionsClosedFor !== tool && <ToolOptions onClose={() => setOptionsClosedFor(tool)} />}
     </div>

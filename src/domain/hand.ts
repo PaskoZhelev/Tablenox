@@ -5,7 +5,7 @@
  */
 import type { Command } from './commands';
 import { newId } from './ids';
-import { createObject, sortByStacking } from './objects';
+import { createObject, drawnFaceUp, sortByStacking } from './objects';
 import { drawCardCommand } from './rules';
 import {
   HAND_CARD_HEIGHT_RANGE,
@@ -109,6 +109,14 @@ export function moveInHandCommand(hand: DeckObject, cardId: string, slot: number
   row.splice(from, 1);
   row.splice(to, 0, cardId);
   return { type: 'ArrangeDeck', id: hand.id, cardIds: row.reverse() };
+}
+
+/** Turns every card of the hand face up (or face down) as one undo step. Null when they all lie that way already. */
+export function turnHandCommand(hand: DeckObject, faceUp: boolean): Command | null {
+  const commands = hand.cards
+    .filter((c) => drawnFaceUp(hand, c) !== faceUp)
+    .map((c): Command => ({ type: 'FlipDeckCard', deckId: hand.id, cardId: c.id }));
+  return commands.length === 0 ? null : commands.length === 1 ? commands[0] : { type: 'Batch', commands };
 }
 
 export { newId as handCardId };

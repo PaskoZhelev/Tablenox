@@ -1,5 +1,5 @@
 import { screenToWorld } from '../domain/camera';
-import { createHand, moveInHandCommand, putIntoHandCommand, takeFromHandCommand } from '../domain/hand';
+import { createHand, moveInHandCommand, putIntoHandCommand, takeFromHandCommand, turnHandCommand } from '../domain/hand';
 import { handOf, maxZ, ownerDeckOf, resolveCardLook } from '../domain/objects';
 import type { SortBy } from '../domain/types';
 import { currentTable, useTableStore } from '../state/tableStore';
@@ -84,6 +84,13 @@ export function takeFromHandAt(cardId: string, client: { x: number; y: number },
 export function sortHand(by: SortBy): void {
   const hand = handOf(currentTable().objects);
   if (hand) useTableStore.getState().dispatch({ type: 'SortDeck', id: hand.id, by });
+}
+
+/** Turns every card in the hand face up or face down. */
+export function turnHandCards(faceUp: boolean): void {
+  const hand = handOf(currentTable().objects);
+  const cmd = hand ? turnHandCommand(hand, faceUp) : null;
+  if (cmd) useTableStore.getState().dispatch(cmd);
 }
 
 /** Sends every card in the hand back to the holder it belongs to (cards without one stay). */

@@ -728,17 +728,18 @@ input[type='color'] {
   text-align: center;
   overflow: hidden;
 }
-.hand-card-down {
+.hand-card-back {
+  position: relative;
+}
+.hand-card-back-frame {
   position: absolute;
-  top: 3px;
-  right: 3px;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.65);
-  color: #fff;
+  inset: 8%;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 4px;
+}
+.hand-card-back-diamond {
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  transform: rotate(45deg);
 }
 .hand-marker {
   position: absolute;

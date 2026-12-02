@@ -11,6 +11,7 @@ import {
   moveInHandCommand,
   putIntoHandCommand,
   takeFromHandCommand,
+  turnHandCommand,
 } from '../domain/hand';
 import { pointInObject } from '../domain/holders';
 import { createObject, handOf } from '../domain/objects';
@@ -97,6 +98,14 @@ describe('the hand', () => {
     expect(out).toMatchObject({ type: 'DrawCard', faceUp: false, position: { x: 10, y: 20 } });
     t.apply(out);
     expect(t.row()).toEqual(['C2', 'C1']);
+    // Turn all face down / up: only the cards lying the other way turn, as one step.
+    t.apply({ type: 'FlipDeckCard', deckId: t.handNow().id, cardId: id('C1') });
+    const down = turnHandCommand(t.handNow(), false)!;
+    expect(down).toMatchObject({ type: 'FlipDeckCard', cardId: id('C2') });
+    t.apply(down);
+    expect(turnHandCommand(t.handNow(), false)).toBeNull();
+    t.apply(turnHandCommand(t.handNow(), true));
+    expect(t.handNow().cards.map((c) => c.faceUp)).toEqual([true, true]);
   });
 
   it('is not on the table: not hit, not counted for Fit everything; it survives a save and load', () => {

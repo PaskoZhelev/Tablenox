@@ -29,6 +29,7 @@ import {
   returnHandToHolders,
   sortHand,
   takeFromHandAt,
+  turnHandCards,
 } from '../../canvas/handActions';
 import { useTableStore } from '../../state/tableStore';
 
@@ -48,13 +49,20 @@ interface Placed {
   card: CardDef;
   left: number;
   width: number;
+  backAssetId?: string;
+  backColor: string;
 }
 
 /** Lays the row out left to right; when the cards don't fit, they overlap evenly (like a hand of cards). */
 function layout(objects: TabletopObject[], hand: DeckObject, rowWidth: number, cardH: number): Placed[] {
   const sized = handRow(hand).map((card) => {
     const look = resolveCardLook(card, hand, ownerDeckOf(objects, card.id));
-    return { card, width: Math.max(30, Math.round((cardH * look.width) / look.height)) };
+    return {
+      card,
+      width: Math.max(30, Math.round((cardH * look.width) / look.height)),
+      backAssetId: look.backAssetId,
+      backColor: look.backColor,
+    };
   });
   if (sized.length === 0) return [];
   const natural = sized.reduce((sum, c) => sum + c.width, 0) + GAP * (sized.length - 1);
@@ -68,46 +76,45 @@ function layout(objects: TabletopObject[], hand: DeckObject, rowWidth: number, c
   });
 }
 
-function HandCard({
-  card,
-  width,
-  height,
-  faceDown,
-  zoom,
-}: {
-  card: CardDef;
-  width: number;
-  height: number;
-  faceDown: boolean;
-  zoom: boolean;
-}) {
-  return (
-    <>
-      {card.faceAssetId ? (
-        <span className="hand-card-face" style={{ background: card.faceColor }}>
-          <AssetThumb assetId={card.faceAssetId} size={Math.max(width, height)} label={card.name} zoom={zoom} />
+/** A card of the hand, showing the side it lies on (as it comes out onto the table). */
+function HandCard({ placed, height, faceDown, zoom }: { placed: Placed; height: number; faceDown: boolean; zoom: boolean }) {
+  const { card, width } = placed;
+  const size = Math.max(width, height);
+  if (faceDown) {
+    if (placed.backAssetId) {
+      return (
+        <span className="hand-card-face" style={{ background: placed.backColor }}>
+          <AssetThumb assetId={placed.backAssetId} size={size} label="Card back" zoom={zoom} />
         </span>
-      ) : (
-        <span
-          className="hand-card-face hand-card-text"
-          style={{ background: card.faceColor, color: cardTextColor(card.faceText), fontSize: Math.max(11, Math.round(height * 0.13)) }}
-        >
-          {card.faceText || card.name}
-        </span>
-      )}
-      {faceDown && (
-        <span className="hand-card-down" title="Comes out face down (double-click to change)">
-          <Icon name="eyeOff" size={12} />
-        </span>
-      )}
-    </>
+      );
+    }
+    // The table's default back design: a frame and a diamond on the back colour.
+    const diamond = Math.round(Math.min(width, height) * 0.22 * Math.SQRT2);
+    return (
+      <span className="hand-card-face hand-card-back" style={{ background: placed.backColor }} role="img" aria-label="Card back">
+        <span className="hand-card-back-frame" />
+        <span className="hand-card-back-diamond" style={{ width: diamond, height: diamond }} />
+      </span>
+    );
+  }
+  return card.faceAssetId ? (
+    <span className="hand-card-face" style={{ background: card.faceColor }}>
+      <AssetThumb assetId={card.faceAssetId} size={size} label={card.name} zoom={zoom} />
+    </span>
+  ) : (
+    <span
+      className="hand-card-face hand-card-text"
+      style={{ background: card.faceColor, color: cardTextColor(card.faceText), fontSize: Math.max(11, Math.round(height * 0.13)) }}
+    >
+      {card.faceText || card.name}
+    </span>
   );
 }
 
 /**
  * The player's hand (ADR-0042): its cards in a row at the bottom of the screen, whatever the camera does. Cards dragged
  * onto it go in (see `ObjectNode`); a card dragged within the row moves there, dragged out of it lands on the table
- * (handed over to a normal drag). Double-click turns over how a card will come out.
+ * (handed over to a normal drag). Each card shows the side it lies on; double-click turns it over.
  */
 export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
   const objects = useTableStore((s) => s.history.present.objects);
@@ -402,6 +409,8 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
                   [
                     ['Sort by card name', () => sortHand('name'), n < 2],
                     ['Sort in original deck order', () => sortHand('original'), n < 2],
+                    ['Turn all face up', () => turnHandCards(true), hand.cards.every((c) => drawnFaceUp(hand, c))],
+                    ['Turn all face down', () => turnHandCards(false), hand.cards.every((c) => !drawnFaceUp(hand, c))],
                     ['Return cards to their holders', returnHandToHolders, n === 0],
                     ...(mode === 'edit' ? ([['Remove the hand', () => void removeHand(), false]] as const) : []),
                   ] as const
@@ -450,30 +459,33 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
             {mode === 'play' ? 'Drag cards here to take them into your hand' : 'Drag cards here for a starting hand'}
           </p>
         )}
-        {rows.map(({ card, left, width, leaving }) => (
-          <div
-            key={card.id}
-            role={leaving ? undefined : 'listitem'}
-            aria-label={leaving ? undefined : card.name}
-            aria-hidden={leaving || undefined}
-            className={`hand-card ${reorder?.id === card.id ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''}`}
-            style={{ left, width, height: cardH }}
-            title={leaving ? undefined : `${card.name}: drag onto the table to play it, or along the hand to move it`}
-            {...(leaving ? {} : { [HAND_CARD_ATTR]: '' })}
-            onPointerDown={leaving ? undefined : (e) => onPointerDown(e, card.id)}
-            onDoubleClick={
-              leaving ? undefined : () => useTableStore.getState().dispatch({ type: 'FlipDeckCard', deckId: hand.id, cardId: card.id })
-            }
-          >
-            <HandCard
-              card={card}
-              width={width}
-              height={cardH}
-              faceDown={!drawnFaceUp(hand, card)}
-              zoom={!reorder && !tableDragging && !leaving}
-            />
-          </div>
-        ))}
+        {rows.map((row) => {
+          const { card, left, width, leaving } = row;
+          const faceDown = !drawnFaceUp(hand, card);
+          return (
+            <div
+              key={card.id}
+              role={leaving ? undefined : 'listitem'}
+              aria-label={leaving ? undefined : card.name}
+              aria-hidden={leaving || undefined}
+              data-face-down={faceDown || undefined}
+              className={`hand-card ${reorder?.id === card.id ? 'is-dragging' : ''} ${leaving ? 'is-leaving' : ''}`}
+              style={{ left, width, height: cardH }}
+              title={
+                leaving
+                  ? undefined
+                  : `${faceDown ? 'Face-down card' : card.name}: double-click to turn it over; drag it onto the table to play it, or along the hand to move it`
+              }
+              {...(leaving ? {} : { [HAND_CARD_ATTR]: '' })}
+              onPointerDown={leaving ? undefined : (e) => onPointerDown(e, card.id)}
+              onDoubleClick={
+                leaving ? undefined : () => useTableStore.getState().dispatch({ type: 'FlipDeckCard', deckId: hand.id, cardId: card.id })
+              }
+            >
+              <HandCard placed={row} height={cardH} faceDown={faceDown} zoom={!reorder && !tableDragging && !leaving} />
+            </div>
+          );
+        })}
         {markerX !== null && <span className="hand-marker" style={{ left: markerX }} aria-hidden="true" />}
       </div>
     </section>

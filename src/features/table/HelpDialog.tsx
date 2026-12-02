@@ -29,7 +29,7 @@ const ROWS: [string, string][] = [
   ['Drag from a bag', 'Draw a random piece out of it (Play mode); drop a card, pile, token, die… on a bag to put it in'],
   [
     'Hand (Add → Hand)',
-    'Drag cards or piles onto the hand at the bottom to take them in · drag a card along it to move it, or out onto the table to play it · double-click a card to turn over how it comes out · ˅ hides it · Edit mode: drag its top edge to resize the cards, a side edge for the width; the palette button sets its colour, opacity and outline',
+    'Drag cards or piles onto the hand at the bottom to take them in · drag a card along it to move it, or out onto the table to play it · double-click a card to turn it over (⋯ turns them all) · ˅ hides it · Edit mode: drag its top edge to resize the cards, a side edge for the width; the palette button sets its colour, opacity and outline',
   ],
   ['Double-click', "Flip card · roll die · turn over a holder's top card (in a spread: the clicked card)"],
   ['Click a button', 'Run an automation button (Play mode): it sinks while held; buttons don’t move or show an action bar there'],

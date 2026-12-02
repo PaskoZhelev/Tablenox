@@ -3665,6 +3665,14 @@ test('hand: added per game; cards dragged onto it go in, move along it, and come
   const aNow = (await row.getByRole('listitem', { name: a }).boundingBox())!;
   await dragTo({ x: bBox.x + bBox.width / 2, y: bBox.y + bBox.height / 2 }, { x: aNow.x + aNow.width - 2, y: aNow.y + aNow.height / 2 });
   await expect.poll(handNames).toEqual([a, b]);
+  // Double-click turns a card over: it then shows its back; again, its front.
+  const bCard = row.getByRole('listitem', { name: b });
+  await bCard.dblclick();
+  await expect(bCard).toHaveAttribute('data-face-down', 'true');
+  await expect(bCard.getByRole('img', { name: 'Card back' })).toBeVisible();
+  await bCard.dblclick();
+  await expect(bCard).not.toHaveAttribute('data-face-down');
+  await expect(bCard.getByRole('img', { name: 'Card back' })).toHaveCount(0);
 
   // Dragged out of the hand, the card lands on the table where it is dropped (and keeps the side it had).
   const canvas = (await page.getByTestId('table-canvas').boundingBox())!;
