@@ -19,6 +19,7 @@ import {
 } from '../../domain/types';
 import { pickOnTable } from '../../canvas/actions';
 import { isLightColor } from '../../canvas/colors';
+import { HandCardPreview } from './HandCardPreview';
 import {
   HAND_CARD_ATTR,
   HAND_ROW_ATTR,
@@ -35,6 +36,8 @@ import { useTableStore } from '../../state/tableStore';
 
 const GAP = 6;
 const DRAG_SLOP = 5;
+/** How long the mouse rests on a card before it shows enlarged (as on the table). */
+const HOVER_ZOOM_DELAY_MS = 250;
 /** Room the row leaves above and below its cards (they rise a little when hovered). */
 const ROW_PAD = 8;
 /** Height of the panel without its cards: header, padding, border. */
@@ -77,14 +80,14 @@ function layout(objects: TabletopObject[], hand: DeckObject, rowWidth: number, c
 }
 
 /** A card of the hand, showing the side it lies on (as it comes out onto the table). */
-function HandCard({ placed, height, faceDown, zoom }: { placed: Placed; height: number; faceDown: boolean; zoom: boolean }) {
+function HandCard({ placed, height, faceDown }: { placed: Placed; height: number; faceDown: boolean }) {
   const { card, width } = placed;
   const size = Math.max(width, height);
   if (faceDown) {
     if (placed.backAssetId) {
       return (
         <span className="hand-card-face" style={{ background: placed.backColor }}>
-          <AssetThumb assetId={placed.backAssetId} size={size} label="Card back" zoom={zoom} />
+          <AssetThumb assetId={placed.backAssetId} size={size} label="Card back" zoom={false} />
         </span>
       );
     }
@@ -99,7 +102,7 @@ function HandCard({ placed, height, faceDown, zoom }: { placed: Placed; height: 
   }
   return card.faceAssetId ? (
     <span className="hand-card-face" style={{ background: card.faceColor }}>
-      <AssetThumb assetId={card.faceAssetId} size={size} label={card.name} zoom={zoom} />
+      <AssetThumb assetId={card.faceAssetId} size={size} label={card.name} zoom={false} />
     </span>
   ) : (
     <span
@@ -117,7 +120,8 @@ function HandCard({ placed, height, faceDown, zoom }: { placed: Placed; height: 
  * (handed over to a normal drag). Each card shows the side it lies on; double-click turns it over.
  */
 export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
-  const objects = useTableStore((s) => s.history.present.objects);
+  const table = useTableStore((s) => s.history.present);
+  const objects = table.objects;
   const hand = handOf(objects);
   const hasHand = !!hand;
   const open = useTableStore((s) => s.ui.handOpen);
@@ -135,6 +139,9 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
   const [outgoing, setOutgoing] = useState<(Placed & { index: number }) | null>(null);
   // Size shown while an edge of the panel is dragged in Edit mode (saved on release).
   const [resizing, setResizing] = useState<{ cardHeight: number; width: number } | null>(null);
+  // The card the mouse rests on, shown enlarged like on the table (`HandCardPreview`).
+  const [zoomed, setZoomed] = useState<{ id: string; rect: DOMRect } | null>(null);
+  const zoomTimer = useRef<number | undefined>(undefined);
   const drag = useRef<{ id: string; pointerId: number; x: number; y: number; moved: boolean; slot: number | null } | null>(null);
   const stopDrag = useRef<() => void>(() => undefined);
 
@@ -170,6 +177,7 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
     };
   }, [shown, cardH]);
   useEffect(() => () => stopDrag.current(), []);
+  useEffect(() => () => window.clearTimeout(zoomTimer.current), []);
 
   if (!hand || !look) return null;
   const n = hand.cards.length;
@@ -312,6 +320,19 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
       ? [...placed.slice(0, outgoing.index), { ...outgoing, leaving: true }, ...placed.slice(outgoing.index)]
       : placed;
   const lightPanel = look.opacity >= 0.5 && isLightColor(look.color);
+
+  /** Mouse only, after a short rest like the table's hover zoom (a touch press would drag the card). */
+  const showZoomSoon = (e: React.PointerEvent<HTMLElement>, cardId: string) => {
+    if (e.pointerType !== 'mouse') return;
+    const el = e.currentTarget;
+    window.clearTimeout(zoomTimer.current);
+    zoomTimer.current = window.setTimeout(() => setZoomed({ id: cardId, rect: el.getBoundingClientRect() }), HOVER_ZOOM_DELAY_MS);
+  };
+  const hideZoom = () => {
+    window.clearTimeout(zoomTimer.current);
+    setZoomed(null);
+  };
+  const zoomedCard = zoomed && !reorder && !tableDragging && !outgoing && !picking ? hand.cards.find((c) => c.id === zoomed.id) : undefined;
 
   return (
     <section
@@ -477,17 +498,27 @@ export function HandPanel({ besideDrawer }: { besideDrawer: boolean }) {
                   : `${faceDown ? 'Face-down card' : card.name}: double-click to turn it over; drag it onto the table to play it, or along the hand to move it`
               }
               {...(leaving ? {} : { [HAND_CARD_ATTR]: '' })}
-              onPointerDown={leaving ? undefined : (e) => onPointerDown(e, card.id)}
+              onPointerDown={
+                leaving
+                  ? undefined
+                  : (e) => {
+                      hideZoom();
+                      onPointerDown(e, card.id);
+                    }
+              }
+              onPointerEnter={leaving ? undefined : (e) => showZoomSoon(e, card.id)}
+              onPointerLeave={leaving ? undefined : hideZoom}
               onDoubleClick={
                 leaving ? undefined : () => useTableStore.getState().dispatch({ type: 'FlipDeckCard', deckId: hand.id, cardId: card.id })
               }
             >
-              <HandCard placed={row} height={cardH} faceDown={faceDown} zoom={!reorder && !tableDragging && !leaving} />
+              <HandCard placed={row} height={cardH} faceDown={faceDown} />
             </div>
           );
         })}
         {markerX !== null && <span className="hand-marker" style={{ left: markerX }} aria-hidden="true" />}
       </div>
+      {zoomedCard && zoomed && <HandCardPreview table={table} hand={hand} card={zoomedCard} anchor={zoomed.rect} />}
     </section>
   );
 }

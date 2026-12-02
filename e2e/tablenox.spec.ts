@@ -3673,6 +3673,24 @@ test('hand: added per game; cards dragged onto it go in, move along it, and come
   await bCard.dblclick();
   await expect(bCard).not.toHaveAttribute('data-face-down');
   await expect(bCard.getByRole('img', { name: 'Card back' })).toHaveCount(0);
+  // Resting the mouse on a card shows it enlarged like on the table: at its deck's hover-zoom size, in the card's proportions.
+  await page.mouse.move(10, 400);
+  await expect(page.getByTestId('card-preview')).toHaveCount(0);
+  await storeState(
+    page,
+    "(s) => { const d = s.history.present.objects.find(o => o.name === 'Bonus deck'); s.dispatch({ type: 'UpdateObject', id: d.id, patch: { hoverZoom: 'large' } }); }",
+  );
+  const bAt = (await bCard.boundingBox())!;
+  await page.mouse.move(bAt.x + bAt.width / 2, bAt.y + bAt.height / 2);
+  const preview = page.getByTestId('card-preview');
+  await expect(preview).toHaveAttribute('data-zoom', 'large');
+  const shown = (await preview.boundingBox())!;
+  const size = await obj<{ w: number; h: number }>(page, 'Bonus deck', '({ w: o.cardWidth ?? o.width, h: o.cardHeight ?? o.height })');
+  expect(Math.round(Math.max(shown.width, shown.height))).toBe(520);
+  expect(shown.width / shown.height).toBeCloseTo(size.w / size.h, 2);
+  expect(shown.y + shown.height).toBeLessThan(bAt.y);
+  await page.mouse.move(10, 400);
+  await expect(preview).toHaveCount(0);
 
   // Dragged out of the hand, the card lands on the table where it is dropped (and keeps the side it had).
   const canvas = (await page.getByTestId('table-canvas').boundingBox())!;
