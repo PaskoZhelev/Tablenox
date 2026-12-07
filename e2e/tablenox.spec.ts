@@ -819,12 +819,28 @@ test('tutorial: opens from the library, jumps to a section, and is linked from t
   await expect(page).toHaveURL(/#\/tutorial$/);
   await expect(page.getByRole('heading', { level: 1, name: 'Tutorial' })).toBeVisible();
 
-  const dice = page.getByRole('heading', { level: 2, name: 'Dice' });
-  await expect(dice).not.toBeInViewport();
-  await page.getByRole('navigation', { name: 'Tutorial contents' }).getByRole('button', { name: 'Dice' }).click();
-  await expect(dice).toBeInViewport();
-  await expect(dice).toBeFocused();
+  const cards = page.getByRole('heading', { level: 2, name: 'Cards and decks' });
+  await expect(cards).not.toBeInViewport();
+  await page.getByRole('navigation', { name: 'Tutorial contents' }).getByRole('button', { name: 'Cards and decks' }).click();
+  await expect(cards).toBeInViewport();
+  await expect(cards).toBeFocused();
   await expect(page).toHaveURL(/#\/tutorial$/);
+
+  // Every screenshot loads; a click shows it enlarged, Esc closes it.
+  const shots = page.locator('.tutorial img[src*="tutorial/"]');
+  await shots.evaluateAll((imgs) => imgs.forEach((i) => ((i as HTMLImageElement).loading = 'eager')));
+  await expect
+    .poll(() =>
+      shots.evaluateAll(
+        (imgs) => imgs.filter((i) => !(i as HTMLImageElement).complete || (i as HTMLImageElement).naturalWidth === 0).length,
+      ),
+    )
+    .toBe(0);
+  await page.getByRole('button', { name: /^A deck's right-click menu/ }).click();
+  const lightbox = page.getByRole('dialog', { name: "A deck's right-click menu" });
+  await expect(lightbox).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(lightbox).toBeHidden();
 
   await page.getByRole('button', { name: 'Back to library' }).click();
   await expect(page).toHaveURL(/#\/$/);

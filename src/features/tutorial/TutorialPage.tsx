@@ -1,6 +1,159 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { navigate } from '../../app/router';
 import { Icon, type IconName } from '../../components/Icon';
+import { SHOT_SIZES } from './shots';
+
+/** Opens a screenshot full size. */
+const ZoomContext = createContext<(name: string, alt: string) => void>(() => undefined);
+
+const shotSrc = (name: string) => `${import.meta.env.BASE_URL}tutorial/${name}.webp`;
+
+/** A screenshot from public/tutorial/ (made by `npm run tutorial:shots`); click to enlarge. `width` fixes its display width. */
+function Shot({
+  name,
+  alt,
+  caption,
+  width,
+  className = '',
+}: {
+  name: string;
+  alt: string;
+  caption?: ReactNode;
+  width?: number;
+  className?: string;
+}) {
+  const zoom = useContext(ZoomContext);
+  const [w, h] = SHOT_SIZES[name] ?? [1600, 1000];
+  return (
+    <figure className={`tut-figure ${className}`} style={width ? { width } : undefined}>
+      {/* Screenshots are taken at 2× and never shown larger than their real size. */}
+      <button type="button" className="tut-shot" style={{ maxWidth: w / 2 }} onClick={() => zoom(name, alt)} title="Click to enlarge">
+        <img src={shotSrc(name)} alt={alt} width={w} height={h} loading="lazy" decoding="async" />
+      </button>
+      {caption && <figcaption>{caption}</figcaption>}
+    </figure>
+  );
+}
+
+function Keys({ keys }: { keys: string[] }) {
+  return (
+    <span className="tut-keys-combo">
+      {keys.map((k) => (
+        <kbd key={k}>{k}</kbd>
+      ))}
+    </span>
+  );
+}
+
+function Tip({ children }: { children: ReactNode }) {
+  return (
+    <p className="tut-tip">
+      <Icon name="bolt" size={15} />
+      <span>{children}</span>
+    </p>
+  );
+}
+
+const QUICK_STEPS: { shot: string; alt: string; text: ReactNode; position?: string }[] = [
+  {
+    shot: 'library',
+    alt: 'The library with the New game button highlighted',
+    text: (
+      <>
+        Press <b>New game</b> and name it.
+      </>
+    ),
+    position: 'left top',
+  },
+  {
+    shot: 'palette',
+    alt: 'The object palette open next to the tool column',
+    text: (
+      <>
+        Press <b>Add</b> and click a tile (or drag it onto the table).
+      </>
+    ),
+    position: 'left top',
+  },
+  {
+    shot: 'edit-select',
+    alt: 'A selected die with its action bar and the properties panel',
+    text: (
+      <>
+        Select it and open <b>Properties</b> to change it.
+      </>
+    ),
+    position: 'right top',
+  },
+  {
+    shot: 'hero',
+    alt: 'A finished game in Play mode',
+    text: (
+      <>
+        Switch to <b>Play</b>. It saves by itself.
+      </>
+    ),
+    position: 'center',
+  },
+];
+
+const SCREEN_PARTS: [string, string][] = [
+  ['Back to library', 'All your games'],
+  ['Edit / Play', 'Build the table, or play on it'],
+  ['Undo / redo', 'Ctrl+Z takes anything back'],
+  ['Add', 'Open the object palette'],
+  ['Properties', 'Change what is selected'],
+  ['More', 'Export, table colour, grid, help'],
+  ['Tools', 'Select, pan, pen, stamp, eraser, text, zoom'],
+];
+
+const OBJECTS: { group: string; items: [IconName, string, string][] }[] = [
+  {
+    group: 'Cards',
+    items: [
+      ['card', 'Card', 'One card, front and back'],
+      ['deck', 'Deck', 'A standard 52, ready to play'],
+      ['holder', 'Holder', 'A zone for your own cards'],
+      ['hand', 'Hand', 'Your cards, always in view'],
+    ],
+  },
+  {
+    group: 'Pieces',
+    items: [
+      ['token', 'Token', 'Any shape, colour or image'],
+      ['meeple', 'Pawn & meeple', 'Player pieces'],
+      ['dice', 'Die', 'd4 to d20, or custom faces'],
+      ['counter', 'Counter', 'Score, health, resources'],
+      ['checkbox', 'Checkbox', 'Tick it with a click'],
+      ['timer', 'Timer', 'Countdown or stopwatch'],
+      ['bag', 'Bag', 'Hidden pieces, random draws'],
+    ],
+  },
+  {
+    group: 'Table',
+    items: [
+      ['board', 'Board', 'Your board or score sheet'],
+      ['image', 'Image', 'Player aids, artwork'],
+      ['label', 'Text label', 'Titles and notes'],
+      ['button', 'Automation button', 'Many steps, one click'],
+    ],
+  },
+];
+
+const SHORTCUTS: [string[], string][] = [
+  [['A'], 'Add objects'],
+  [['I'], 'Properties panel'],
+  [['S'], 'Shuffle'],
+  [['F'], 'Flip'],
+  [['R'], 'Roll / rotate'],
+  [['L'], 'Lock'],
+  [['Ctrl', 'Z'], 'Undo'],
+  [['Ctrl', 'D'], 'Duplicate'],
+  [['Shift', 'drop'], 'Place freely'],
+  [['Z'], 'Magnifier'],
+  [['U'], 'Hide interface'],
+  [['?'], 'All shortcuts'],
+];
 
 interface Section {
   id: string;
@@ -9,257 +162,208 @@ interface Section {
   body: ReactNode;
 }
 
-function Tip({ children }: { children: ReactNode }) {
-  return (
-    <p className="tut-tip">
-      <strong>Tip</strong> {children}
-    </p>
-  );
-}
-
 const SECTIONS: Section[] = [
   {
     id: 'quick-start',
-    title: 'Your first game in five minutes',
+    title: 'Your first game in 4 steps',
     icon: 'bolt',
     body: (
+      <ol className="tut-quick">
+        {QUICK_STEPS.map((s, i) => (
+          <li key={s.shot} className="tut-quick-step">
+            <QuickShot name={s.shot} alt={s.alt} position={s.position} />
+            <p>
+              <span className="tut-num">{i + 1}</span>
+              <span>{s.text}</span>
+            </p>
+          </li>
+        ))}
+      </ol>
+    ),
+  },
+  {
+    id: 'screen',
+    title: 'Know your screen',
+    icon: 'tiles',
+    body: (
       <>
-        <ol className="tut-steps">
-          <li>
-            In the library, press <b>New game</b> and give it a name. It opens in <b>Edit mode</b>, where you build the table.
-          </li>
-          <li>
-            Press the green <b>Add</b> button in the top bar (or <kbd>A</kbd>) to open the <b>object palette</b>. Click a tile to add that
-            object in the middle of the view, or drag the tile onto the table to put it exactly there.
-          </li>
-          <li>
-            Add a <b>Board from image</b> and choose a picture of your board (PNG, JPEG or WebP).
-          </li>
-          <li>
-            Add a <b>Deck</b> for a standard 52-card deck, or a <b>Holder</b> that you fill with your own card images (see{' '}
-            <i>Cards, holders and decks</i> below).
-          </li>
-          <li>
-            Add some <b>Tokens</b>, a <b>Die</b> or a <b>Counter</b>, and drag everything where it belongs.
-          </li>
-          <li>
-            Select an object and open the <b>Properties panel</b> (the sliders button in the top bar, or <kbd>I</kbd>) to change its image,
-            colour, size, name and everything else about it.
-          </li>
-          <li>
-            Switch to <b>Play</b> at the top and play. Every change is saved automatically.
-          </li>
-        </ol>
+        <div className="tut-row">
+          <Shot name="screen" alt="The table in Edit mode with its controls numbered 1 to 7" />
+          <ol className="tut-legend">
+            {SCREEN_PARTS.map(([name, what]) => (
+              <li key={name}>
+                <b>{name}</b> <span>{what}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <div className="tut-compare">
+          <div className="tut-mode">
+            <h3>
+              <Icon name="edit" size={16} /> Edit mode
+            </h3>
+            <p>Build: add, move, resize, rotate, delete.</p>
+          </div>
+          <div className="tut-mode">
+            <h3>
+              <Icon name="play" size={16} /> Play mode
+            </h3>
+            <p>Play: draw, roll, shuffle. Boards and holders stay put.</p>
+          </div>
+        </div>
         <Tip>
-          Press <b>Add sample game</b> in the library and open it in Edit mode to see a finished table and how it is put together.
+          Both modes change <b>the same saved game</b>. Use <b>Duplicate</b> in the library to keep a clean copy.
         </Tip>
       </>
     ),
   },
   {
-    id: 'modes',
-    title: 'Edit mode and Play mode',
-    icon: 'edit',
+    id: 'objects',
+    title: 'What you can add',
+    icon: 'plus',
     body: (
-      <>
-        <p>
-          <b>Edit mode</b> is for setting up: move objects freely, resize and rotate them with the handles, and change them in the
-          properties panel. The right-click menu has every setup action: lock, zoom on hover, bring to front / send to back, duplicate,
-          delete…
-        </p>
-        <p>
-          <b>Play mode</b> only offers what you do during a game: draw, shuffle, flip, roll, move pieces. Boards and holders stay put there
-          (dragging them pans the view), so you can't knock the table over by accident. Tick <i>Movable in Play mode</i> in an object's
-          properties if it should move during play.
-        </p>
-        <ul>
-          <li>
-            <b>Click</b> an object to select it and show its small action bar. <b>Right-click</b> (long-press on a touch screen) for all its
-            actions.
-          </li>
-          <li>
-            <b>Undo</b> anything with <kbd>Ctrl+Z</kbd>, redo with <kbd>Ctrl+Shift+Z</kbd>.
-          </li>
-          <li>
-            Edit and Play work on <b>the same saved game</b>: what you move in Play mode stays moved. Lay out the starting position in Edit
-            mode, and use <b>Duplicate</b> in the library to keep an untouched copy of your setup.
-          </li>
-        </ul>
-      </>
-    ),
-  },
-  {
-    id: 'boards',
-    title: 'Boards and sheets',
-    icon: 'board',
-    body: (
-      <>
-        <ul>
-          <li>
-            <b>Board from image</b> asks for an image file and makes a board of it. Images up to 10 MB are accepted; very large ones are
-            scaled down to 2048 px on their long side.
-          </li>
-          <li>
-            <b>Blank board</b> is a coloured surface; give it an image later with <i>Image</i> in its properties (
-            <i>Match image aspect ratio</i> fixes its proportions).
-          </li>
-          <li>
-            <b>Image</b> is for anything else you want to show: a player aid, a rules summary, a score track.
-          </li>
-          <li>
-            Lock a finished board (<kbd>L</kbd>, or the lock in its action bar) so you don't drag it by accident while placing pieces on it.
-          </li>
-        </ul>
-        <p>
-          <b>Roll-and-write</b>: the tool column on the left has a <b>Pen</b> (<kbd>P</kbd>), <b>Stamp</b> (<kbd>M</kbd>: ticks, crosses,
-          circles…), <b>Text</b> (<kbd>T</kbd>) and <b>Eraser</b> (<kbd>E</kbd>). Marks made on a board belong to it and move with it. Go
-          back to the Select tool with <kbd>V</kbd>.
-        </p>
-        <Tip>
-          Change the table colour in the top bar's <b>⋯</b> menu.
-        </Tip>
-      </>
+      <div className="tut-gallery">
+        {OBJECTS.map((g) => (
+          <div key={g.group} className="tut-gallery-group">
+            <h3>{g.group}</h3>
+            <ul>
+              {g.items.map(([icon, name, what]) => (
+                <li key={name} className="tut-tile">
+                  <Icon name={icon} size={22} />
+                  <b>{name}</b>
+                  <span>{what}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
     ),
   },
   {
     id: 'cards',
-    title: 'Cards, holders and decks',
+    title: 'Cards and decks',
     icon: 'deck',
     body: (
       <>
-        <p>
-          Cards live in <b>holders</b>. A holder is a zone on the table that cards are put into, shown <b>stacked</b> (a draw pile) or{' '}
-          <b>spread out</b> side by side (a market row, a tableau). A <b>deck</b> is simply a holder with its own list of cards.
-        </p>
-        <h3>Make a deck of your own cards</h3>
-        <ol className="tut-steps">
+        <div className="tut-row tut-row-narrow">
+          <Shot name="card-list" alt="A holder's card list with Add cards from images highlighted" width={270} />
+          <div>
+            <h3>Make a deck from your own images</h3>
+            <ol className="tut-steps">
+              <li>
+                Add a <b>Holder</b>.
+              </li>
+              <li>
+                <b>Add cards from images</b>: pick them all at once.
+              </li>
+              <li>
+                Set the <b>copies</b> of each card with − / +.
+              </li>
+              <li>
+                Choose a <b>card back</b> and the <b>card size</b> below.
+              </li>
+            </ol>
+            <p className="tut-note">No images? The Deck tile is a standard 52.</p>
+          </div>
+        </div>
+        <div className="tut-row tut-row-narrow tut-row-reverse">
+          <Shot name="cut-sheet" alt="Cutting a print-and-play sheet into six cards" width={380} />
+          <div>
+            <h3>Print-and-play sheet?</h3>
+            <p>
+              <b>Cut cards from a sheet…</b> turns one image into separate cards. Enter the columns and rows and check the preview.
+            </p>
+          </div>
+        </div>
+        <div className="tut-pair">
+          <Shot name="deck-menu" alt="A deck's right-click menu" caption="Right-click a deck to draw, shuffle, pick or reset." />
+          <Shot
+            name="market-hand"
+            alt="A spread-out market row above the hand"
+            caption={
+              <>
+                Spread a holder out for a market row. <b>Add → Hand</b> gives you a hand.
+              </>
+            }
+          />
+        </div>
+        <ul className="tut-actions">
           <li>
-            Add a <b>Holder</b> and open the <b>Properties panel</b>.
+            <Keys keys={['Drag']} /> take the top card
           </li>
           <li>
-            Under <i>Card list → Fronts</i>, press <b>Add cards from images</b> and select all your card images at once: each image becomes
-            a card. Got a print-and-play page with many cards on it? Use <b>Cut cards from a sheet…</b> and enter its columns and rows.
+            <Keys keys={['Double-click']} /> flip
           </li>
           <li>
-            Press <b>Show card list</b> and set how many <b>copies</b> of each card the deck has with − / + (e.g. 12, 10 and 8 copies of
-            three images make a 30-card deck).
+            <Keys keys={['S']} /> shuffle
           </li>
           <li>
-            Under <i>Backs</i>, choose a <b>Card back image</b> or colour (or <i>Different back for every card</i>).
-          </li>
-          <li>
-            Under <i>Cards</i>, set the <b>Card width / height</b> (resizing the holder's zone never resizes its cards) and whether{' '}
-            <b>Cards come out</b> as they lie, face up or face down.
-          </li>
-        </ol>
-        <p>
-          No images? <b>Blank card</b> and <b>Numbered…</b> (e.g. <code>1-20</code>) make cards with text on them, and the <b>Deck</b> tile
-          gives you a ready standard 52. For a single one-off card, use the <b>Card</b> tile.
-        </p>
-        <h3>Using cards</h3>
-        <ul>
-          <li>Drag from a holder to take its top card (or the card you grab in a spread). Double-click a card to turn it over.</li>
-          <li>
-            Drop a card on a holder to put it in, or on another card to make a <b>pile</b>. Hold <kbd>Shift</kbd> while dropping to place it
-            freely instead.
-          </li>
-          <li>
-            <kbd>S</kbd> shuffles, <kbd>F</kbd> flips. Right-click a holder to draw several cards, pick specific cards, look at the top
-            cards, sort them, or <b>Gather &amp; reset</b> to bring every card back.
-          </li>
-          <li>
-            An empty holder makes a <b>discard pile</b> or a place for a row of cards. Set its <i>Card layout</i> to spread out for a market
-            row, and <i>Cards come in</i> to always face up for a discard pile.
+            <Keys keys={['Shift', 'drop']} /> don't stack
           </li>
         </ul>
+      </>
+    ),
+  },
+  {
+    id: 'pieces',
+    title: 'Tokens, dice and trackers',
+    icon: 'token',
+    body: (
+      <>
+        <Shot
+          name="tokens"
+          alt="Tokens in every shape, and a stack of 25 coins"
+          caption={
+            <>
+              Pick a shape and colour, or upload an image. Set <b>Tokens in stack</b> for a supply (drag one off, drag the badge to move
+              all).
+            </>
+          }
+        />
+        <Shot
+          name="dice"
+          alt="Dice from d4 to d20 and a custom die"
+          caption={
+            <>
+              d4 to d20, or <b>Custom faces</b> with your own labels or images. Roll with a double-click or <kbd>R</kbd>.
+            </>
+          }
+        />
+        <Shot
+          name="trackers"
+          alt="A counter, checkboxes, a timer, a label, a bag and an automation button"
+          caption="Counter, checkboxes, timer, label, bag (drag from it to draw at random) and automation button."
+        />
         <Tip>
-          Add → <b>Hand</b> gives the game a hand of cards at the bottom of the screen that stays put wherever you pan or zoom. Drag cards
-          onto it and back out onto the table.
+          Put an empty holder on a board space to make a <b>slot</b>: pieces dropped there snap to its centre.
         </Tip>
       </>
     ),
   },
   {
-    id: 'tokens',
-    title: 'Tokens and pieces',
-    icon: 'token',
+    id: 'roll-write',
+    title: 'Roll and write',
+    icon: 'pen',
     body: (
-      <ul>
-        <li>
-          <b>Token</b>, <b>Pawn</b> and <b>Meeple</b> add a playing piece. In its properties choose the <i>Shape</i> (circle, square,
-          hexagon, cube, cylinder, meeple…) and <i>Colour</i>, or give it an <i>Image</i> to make a token of your own artwork.
-        </li>
-        <li>
-          Set <b>Tokens in stack</b> to make a supply, e.g. 30 coins as one stack with a count badge. In Play mode, dragging the stack takes
-          one token off; drag the badge to move the whole stack. Drop a token on an identical one to stack it again.
-        </li>
-        <li>
-          Make board spaces into <b>slots</b>: put an empty holder on the space. With <i>Snap pieces to the centre (slot)</i> on, a piece
-          dropped there lands neatly in the middle.
-        </li>
-        <li>
-          Need many of the same piece? Select it and press <kbd>Ctrl+D</kbd> to duplicate it.
-        </li>
-      </ul>
-    ),
-  },
-  {
-    id: 'dice',
-    title: 'Dice',
-    icon: 'dice',
-    body: (
-      <ul>
-        <li>
-          Add a <b>Die</b> and pick its <i>Sides</i> in the properties: d4, d6, d8, d10, d12 or d20.
-        </li>
-        <li>
-          For special dice set <i>Type</i> to <b>Custom faces</b> and give each face a label and/or an image (<i>Add faces from images</i>{' '}
-          adds several at once).
-        </li>
-        <li>
-          Roll with a <b>double-click</b>, <kbd>R</kbd> or <i>Roll</i> in the action bar. A single click only selects, so dragging a die
-          never rolls it by accident. To turn up a particular face, use the face button in the action bar.
-        </li>
-      </ul>
-    ),
-  },
-  {
-    id: 'trackers',
-    title: 'Counters, checkboxes, timers and labels',
-    icon: 'counter',
-    body: (
-      <ul>
-        <li>
-          <b>Counter</b>: a number with − / + buttons for scores, health or resources. Set its <i>Value</i>, <i>Step</i> and optional{' '}
-          <i>Minimum</i> / <i>Maximum</i>.
-        </li>
-        <li>
-          <b>Checkbox</b>: one click checks or unchecks it in Play mode. Set its <i>Box</i> to none to tick boxes printed on a sheet.
-        </li>
-        <li>
-          <b>Timer</b>: a countdown or a stopwatch with start, pause and reset.
-        </li>
-        <li>
-          <b>Text label</b>: titles, notes and reminders on the table.
-        </li>
-      </ul>
-    ),
-  },
-  {
-    id: 'bags',
-    title: 'Bags',
-    icon: 'bag',
-    body: (
-      <ul>
-        <li>
-          A <b>Bag</b> hides what is in it, for random draws of tiles, cubes or chits. Drop cards, tokens, dice… on it to put them in.
-        </li>
-        <li>
-          In Play mode, drag from the bag to draw a random piece. <kbd>S</kbd> shuffles it, and <i>Recall everything to the bag</i> in its
-          menu brings back everything that came out of it.
-        </li>
-        <li>In Edit mode its properties list what is inside, with a button to take each piece out.</li>
-      </ul>
+      <>
+        <Shot name="roll-write" alt="A score sheet with crosses stamped on it and the Stamp tool options" />
+        <ul className="tut-actions">
+          <li>
+            <Keys keys={['P']} /> pen
+          </li>
+          <li>
+            <Keys keys={['M']} /> stamp ✓ ✕ ○
+          </li>
+          <li>
+            <Keys keys={['T']} /> text
+          </li>
+          <li>
+            <Keys keys={['E']} /> eraser
+          </li>
+        </ul>
+        <p className="tut-note">Marks on a board belong to it and move with it.</p>
+      </>
     ),
   },
   {
@@ -267,84 +371,112 @@ const SECTIONS: Section[] = [
     title: 'Automation buttons',
     icon: 'button',
     body: (
-      <>
-        <p>
-          An <b>Automation button</b> does several things with one click in Play mode, such as setting up a round or dealing cards.
-        </p>
-        <ol className="tut-steps">
-          <li>
-            Add an <b>Automation button</b>, select it and press <b>Automations</b> (first in its properties panel and action bar).
-          </li>
-          <li>
-            Add steps with the step buttons: <i>Move objects</i>, <i>Shuffle</i>, <i>Flip</i>, <i>Roll or set dice</i>,{' '}
-            <i>Recall objects</i>, <i>Change counter</i> and more.
-          </li>
-          <li>
-            Choose each step's objects on the table: press <b>Pick on table</b>, click the objects, then <b>Done picking</b>.
-          </li>
-          <li>
-            Press <b>Run (test)</b> to try it. In Play mode one click runs every step, and one undo takes it all back.
-          </li>
-        </ol>
-        <p>
-          Example <i>New game</i> button: <i>Recall objects</i> (the deck) → <i>Shuffle</i> (the deck) → <i>Move objects</i> (top 5 cards of
-          the deck to the hand).
-        </p>
-      </>
+      <div className="tut-row tut-row-narrow">
+        <Shot name="automation" alt="The automations panel of a New round button with five steps" width={300} />
+        <div>
+          <p>One click in Play mode runs a list of steps, e.g. a whole new round.</p>
+          <ol className="tut-steps">
+            <li>
+              Add an <b>Automation button</b> and press <b>Automations</b>.
+            </li>
+            <li>Add steps: move, shuffle, roll, recall…</li>
+            <li>
+              <b>Pick on table</b> the objects each step uses.
+            </li>
+            <li>
+              <b>Run (test)</b> it. One undo takes it all back.
+            </li>
+          </ol>
+        </div>
+      </div>
     ),
   },
   {
     id: 'saving',
-    title: 'Saving, sharing and backups',
+    title: 'Save and share',
     icon: 'save',
     body: (
-      <ul>
-        <li>
-          Games are saved automatically <b>in this browser only</b>. Clearing the site data or using a private window removes them.
-        </li>
-        <li>
-          <b>Export</b> a game from the top bar's <b>⋯</b> menu or the download button on its card in the library: you get a{' '}
-          <code>.tablenox.zip</code> file with all its images. <b>Export all</b> in the library backs up every game.
-        </li>
-        <li>
-          Share that file with a friend: they press <b>Import</b> in their library to get the game.
-        </li>
-        <li>
-          Select objects and press <kbd>Ctrl+C</kbd>, then <kbd>Ctrl+V</kbd> in another game, to reuse pieces between games.
-        </li>
-      </ul>
+      <div className="tut-row tut-row-narrow tut-row-reverse">
+        <Shot name="export" alt="The More menu with Export game highlighted" width={250} />
+        <ul className="tut-icon-list">
+          <li>
+            <Icon name="check" size={18} />
+            <span>
+              Saved automatically, <b>in this browser only</b>.
+            </span>
+          </li>
+          <li>
+            <Icon name="download" size={18} />
+            <span>
+              <b>Export</b> a game as a <code>.tablenox.zip</code> to back it up or share it.
+            </span>
+          </li>
+          <li>
+            <Icon name="upload" size={18} />
+            <span>
+              <b>Import</b> it in the library on any device.
+            </span>
+          </li>
+          <li>
+            <Icon name="copy" size={18} />
+            <span>
+              <Keys keys={['Ctrl', 'C']} /> / <Keys keys={['Ctrl', 'V']} /> copies pieces between games.
+            </span>
+          </li>
+        </ul>
+      </div>
     ),
   },
   {
-    id: 'tips',
-    title: 'Handy tips',
+    id: 'keys',
+    title: 'Handy shortcuts',
     icon: 'help',
     body: (
-      <ul>
-        <li>
-          Small print on cards? Set <b>Zoom on hover</b> on the deck (right-click menu or properties) to see a card enlarged when you rest
-          the mouse on it. Or hold <kbd>Z</kbd> for a magnifier.
-        </li>
-        <li>
-          Turn on <b>Snap to grid</b> (<kbd>G</kbd>) to line things up. Select several objects (<kbd>Shift</kbd> + drag a box, or{' '}
-          <kbd>Ctrl</kbd> + click) and right-click to align or distribute them.
-        </li>
-        <li>
-          The mouse wheel zooms, dragging the empty table pans, and <kbd>Shift+F</kbd> fits everything into view.
-        </li>
-        <li>
-          <kbd>U</kbd> hides the interface while you play.
-        </li>
-        <li>
-          Press <kbd>?</kbd> on the table (or ⋯ → <i>Controls &amp; shortcuts</i>) for the full list of controls.
-        </li>
+      <ul className="tut-shortcuts">
+        {SHORTCUTS.map(([keys, what]) => (
+          <li key={what}>
+            <Keys keys={keys} />
+            <span>{what}</span>
+          </li>
+        ))}
       </ul>
     ),
   },
 ];
 
+/** A cropped preview for the quick-start cards; still opens the full screenshot. */
+function QuickShot({ name, alt, position = 'center' }: { name: string; alt: string; position?: string }) {
+  const zoom = useContext(ZoomContext);
+  return (
+    <button type="button" className="tut-quick-shot" onClick={() => zoom(name, alt)} title="Click to enlarge">
+      <img src={shotSrc(name)} alt={alt} loading="lazy" decoding="async" style={{ objectPosition: position }} />
+    </button>
+  );
+}
+
+function Lightbox({ name, alt, onClose }: { name: string; alt: string; onClose: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div className="tut-lightbox" role="dialog" aria-modal="true" aria-label={alt} onClick={onClose}>
+      <img src={shotSrc(name)} alt={alt} />
+      <button ref={ref} type="button" className="tut-lightbox-close" aria-label="Close" onClick={onClose}>
+        <Icon name="close" size={20} />
+      </button>
+    </div>
+  );
+}
+
 export function TutorialPage() {
   const pageRef = useRef<HTMLDivElement>(null);
+  const [zoomed, setZoomed] = useState<{ name: string; alt: string } | null>(null);
   useEffect(() => {
     const previous = document.title;
     document.title = 'Tutorial · Tablenox';
@@ -362,59 +494,70 @@ export function TutorialPage() {
   };
 
   return (
-    <div className="library tutorial" ref={pageRef}>
-      <header className="library-header">
-        <div className="brand">
-          <img className="brand-logo" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={34} height={34} />
-          <div className="brand-text">
-            <h1>Tutorial</h1>
-            <p className="brand-tagline">Set up your board game in Tablenox</p>
+    <ZoomContext.Provider value={(name, alt) => setZoomed({ name, alt })}>
+      <div className="library tutorial" ref={pageRef}>
+        <header className="library-header">
+          <div className="brand">
+            <img className="brand-logo" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" width={34} height={34} />
+            <div className="brand-text">
+              <h1>Tutorial</h1>
+              <p className="brand-tagline">Set up your board game in Tablenox</p>
+            </div>
           </div>
-        </div>
-        <div className="library-actions">
-          <button type="button" className="btn" onClick={() => navigate({ name: 'library' })}>
-            <Icon name="home" size={16} /> Back to library
-          </button>
-        </div>
-      </header>
+          <div className="library-actions">
+            <button type="button" className="btn" onClick={() => navigate({ name: 'library' })}>
+              <Icon name="home" size={16} /> Back to library
+            </button>
+          </div>
+        </header>
 
-      <div className="tut-layout">
-        <nav className="tut-toc" aria-label="Tutorial contents">
-          <h2>Contents</h2>
-          <ol>
+        <section className="tut-hero" aria-label="Introduction">
+          <Shot name="hero" alt="A board game set up in Tablenox: a board, a deck, a market row, tokens, dice and a hand of cards" />
+          <div className="tut-hero-text">
+            <p>
+              Build your table in <b>Edit mode</b>: boards, cards, tokens, dice. Then play it in <b>Play mode</b>.
+            </p>
+            <button type="button" className="btn btn-primary" onClick={() => jumpTo(SECTIONS[0].id)}>
+              <Icon name="play" size={14} /> Start here
+            </button>
+          </div>
+        </section>
+
+        <div className="tut-layout">
+          <nav className="tut-toc" aria-label="Tutorial contents">
+            <h2>Contents</h2>
+            <ol>
+              {SECTIONS.map((s) => (
+                <li key={s.id}>
+                  <button type="button" className="tut-toc-link" onClick={() => jumpTo(s.id)}>
+                    <Icon name={s.icon} size={14} /> {s.title}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </nav>
+
+          <main className="tut-content">
             {SECTIONS.map((s) => (
-              <li key={s.id}>
-                <button type="button" className="tut-toc-link" onClick={() => jumpTo(s.id)}>
-                  {s.title}
-                </button>
-              </li>
+              <section key={s.id} className="tut-section" aria-labelledby={`tut-${s.id}`}>
+                <h2 id={`tut-${s.id}`} tabIndex={-1}>
+                  <Icon name={s.icon} size={20} /> {s.title}
+                </h2>
+                {s.body}
+              </section>
             ))}
-          </ol>
-        </nav>
-
-        <main className="tut-content">
-          <p className="tut-intro">
-            Tablenox is a solo tabletop: you build a game from boards, cards, tokens and dice, then play it, all in your browser. This page
-            covers the essentials of setting up a game. Everything else is a right-click away.
-          </p>
-          {SECTIONS.map((s) => (
-            <section key={s.id} className="tut-section" aria-labelledby={`tut-${s.id}`}>
-              <h2 id={`tut-${s.id}`} tabIndex={-1}>
-                <Icon name={s.icon} size={20} /> {s.title}
-              </h2>
-              {s.body}
-            </section>
-          ))}
-          <div className="tut-end">
-            <button type="button" className="btn btn-primary" onClick={() => navigate({ name: 'library' })}>
-              <Icon name="library" size={16} /> Go to your games
-            </button>
-            <button type="button" className="btn" onClick={() => pageRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}>
-              <Icon name="chevronUp" size={16} /> Back to top
-            </button>
-          </div>
-        </main>
+            <div className="tut-end">
+              <button type="button" className="btn btn-primary" onClick={() => navigate({ name: 'library' })}>
+                <Icon name="library" size={16} /> Go to your games
+              </button>
+              <button type="button" className="btn" onClick={() => pageRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}>
+                <Icon name="chevronUp" size={16} /> Back to top
+              </button>
+            </div>
+          </main>
+        </div>
       </div>
-    </div>
+      {zoomed && <Lightbox name={zoomed.name} alt={zoomed.alt} onClose={() => setZoomed(null)} />}
+    </ZoomContext.Provider>
   );
 }

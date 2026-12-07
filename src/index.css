@@ -1273,9 +1273,29 @@ input[type='color'] {
 }
 
 /* Tutorial page (shares the library's look) */
+.tut-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(220px, 1fr);
+  gap: 32px;
+  align-items: center;
+  margin-bottom: 40px;
+}
+.tut-hero .tut-figure {
+  margin: 0;
+}
+.tut-hero-text p {
+  margin: 0 0 18px;
+  font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  font-size: 24px;
+  line-height: 1.35;
+  color: var(--lib-ink);
+}
+.tut-hero-text b {
+  color: var(--lib-brass);
+}
 .tut-layout {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 210px minmax(0, 1fr);
   gap: 40px;
   align-items: start;
 }
@@ -1300,9 +1320,11 @@ input[type='color'] {
   border-left: 1px solid var(--lib-line);
 }
 .tut-toc-link {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  padding: 5px 12px;
+  padding: 6px 12px;
   border: none;
   background: none;
   color: var(--lib-dim);
@@ -1310,31 +1332,29 @@ input[type='color'] {
   text-align: left;
   cursor: pointer;
 }
+.tut-toc-link svg {
+  flex: none;
+  color: var(--lib-brass);
+}
 .tut-toc-link:hover {
   color: var(--lib-ink);
 }
 .tut-content {
-  max-width: 760px;
-  line-height: 1.6;
+  line-height: 1.55;
   font-size: 15px;
 }
-.tut-intro {
-  margin: 0 0 32px;
-  font-size: 16.5px;
-  color: var(--lib-ink);
-}
 .tut-section {
-  padding-bottom: 28px;
-  margin-bottom: 32px;
+  padding-bottom: 32px;
+  margin-bottom: 36px;
   border-bottom: 1px solid var(--lib-line);
 }
 .tut-section h2 {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 14px;
+  margin: 0 0 18px;
   font-family: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
-  font-size: 23px;
+  font-size: 25px;
   font-weight: 600;
   color: var(--lib-ink);
   scroll-margin-top: 16px;
@@ -1347,31 +1367,14 @@ input[type='color'] {
   color: var(--lib-brass);
 }
 .tut-section h3 {
-  margin-top: 22px;
+  margin-top: 4px;
 }
 .tut-section p {
   margin: 0 0 12px;
 }
-.tut-section ul,
-.tut-section ol {
-  margin: 0 0 14px;
-  padding-left: 22px;
-}
-.tut-section li {
-  margin-bottom: 7px;
-}
-.tut-section li::marker {
-  color: var(--lib-brass);
-}
-.tut-steps li::marker {
-  font-weight: 600;
-}
 .tut-section b {
   color: #fff;
   font-weight: 600;
-}
-.tut-section i {
-  color: var(--lib-ink);
 }
 .tut-section code {
   font-family: ui-monospace, monospace;
@@ -1380,27 +1383,341 @@ input[type='color'] {
   border-radius: 4px;
   background: #1e2422;
 }
-.tut-content kbd {
-  font-size: 12px;
-  padding: 1px 5px;
-  border-color: var(--lib-line);
-  color: var(--lib-ink);
+.tutorial kbd {
+  display: inline-block;
+  min-width: 22px;
+  padding: 2px 7px;
+  border: 1px solid #4a4434;
+  border-bottom-width: 3px;
+  border-radius: 6px;
   background: #1e2422;
+  color: var(--lib-ink);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: center;
+}
+.tut-note {
+  color: var(--lib-dim);
+  font-size: 14px;
+}
+
+/* Screenshots */
+.tut-figure {
+  margin: 0 0 22px;
+}
+.tut-shot {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--lib-line);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #1a1e1d;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+  cursor: zoom-in;
+  transition:
+    transform 0.15s,
+    border-color 0.15s;
+}
+.tut-shot:hover {
+  border-color: var(--lib-brass);
+  transform: translateY(-2px);
+}
+.tut-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.tut-figure figcaption {
+  margin-top: 10px;
+  color: var(--lib-dim);
+  font-size: 14px;
+}
+.tut-figure figcaption b {
+  color: var(--lib-ink);
+}
+
+/* Quick start: four picture cards */
+.tut-quick {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tut-quick-step {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--lib-line);
+  border-radius: 10px;
+  background: var(--lib-card);
+  overflow: hidden;
+}
+.tut-quick-shot {
+  display: block;
+  padding: 0;
+  border: none;
+  border-bottom: 1px solid var(--lib-line);
+  background: #1a1e1d;
+  aspect-ratio: 4 / 3;
+  cursor: zoom-in;
+}
+.tut-quick-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tut-quick-step p {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 12px 14px 14px;
+  font-size: 14px;
+}
+.tut-num {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffcc33;
+  color: #1b1608;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+/* Picture beside text */
+.tut-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 28px;
+  align-items: center;
+  margin-bottom: 26px;
+}
+.tut-row-reverse > :first-child {
+  order: 2;
+}
+.tut-row .tut-figure {
+  margin: 0;
+}
+/* Tall screenshots: fixed width, text at the top beside them. */
+.tut-row-narrow {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 32px;
+}
+.tut-row-narrow.tut-row-reverse {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.tut-row-narrow > div {
+  padding-top: 8px;
+}
+.tut-row-narrow .tut-figure {
+  max-width: 100%;
+}
+.tut-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 22px;
+  align-items: start;
+}
+.tut-steps {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  counter-reset: tut-step;
+}
+.tut-steps li {
+  position: relative;
+  margin-bottom: 10px;
+  padding-left: 36px;
+  counter-increment: tut-step;
+}
+.tut-steps li::before {
+  content: counter(tut-step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffcc33;
+  color: #1b1608;
+  font-weight: 700;
+  font-size: 13px;
+}
+.tut-legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: tut-step;
+}
+.tut-legend li {
+  display: grid;
+  grid-template-columns: 24px auto;
+  column-gap: 12px;
+  align-items: baseline;
+  margin-bottom: 10px;
+  counter-increment: tut-step;
+}
+.tut-legend li::before {
+  content: counter(tut-step);
+  grid-row: span 2;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffcc33;
+  color: #1b1608;
+  font-weight: 700;
+  font-size: 13px;
+  align-self: start;
+}
+.tut-legend span {
+  color: var(--lib-dim);
+  font-size: 13.5px;
+}
+.tut-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.tut-mode {
+  padding: 14px 16px;
+  border: 1px solid var(--lib-line);
+  border-radius: 10px;
+  background: var(--lib-card);
+}
+.tut-mode h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: var(--lib-ink);
+  letter-spacing: 0.08em;
+}
+.tut-mode h3 svg {
+  color: var(--lib-brass);
+}
+.tut-mode p {
+  margin: 0;
+  color: var(--lib-dim);
+  font-size: 14px;
+}
+
+/* Object gallery */
+.tut-gallery-group + .tut-gallery-group {
+  margin-top: 18px;
+}
+.tut-gallery-group ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tut-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border: 1px solid var(--lib-line);
+  border-radius: 10px;
+  background: var(--lib-card);
+}
+.tut-tile svg {
+  color: var(--lib-brass);
+  margin-bottom: 4px;
+}
+.tut-tile span {
+  color: var(--lib-dim);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+/* Key caps */
+.tut-keys-combo {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.tut-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin: 18px 0 8px;
+  padding: 0;
+  list-style: none;
+  color: var(--lib-dim);
+  font-size: 14px;
+}
+.tut-actions li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tut-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tut-shortcuts li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--lib-line);
+  border-radius: 10px;
+  background: var(--lib-card);
+  font-size: 14px;
+}
+.tut-shortcuts kbd {
+  font-size: 13.5px;
+}
+.tut-icon-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tut-icon-list li {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+}
+.tut-icon-list svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--lib-brass);
 }
 .tut-tip {
-  padding: 10px 14px;
-  border-left: 3px solid var(--lib-brass);
-  border-radius: 0 6px 6px 0;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 12px 14px;
+  border-left: 3px solid #ffcc33;
+  border-radius: 0 8px 8px 0;
   background: #151816;
   color: var(--lib-dim);
   font-size: 14px;
 }
-.tut-tip strong {
-  margin-right: 4px;
-  color: var(--lib-brass);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-size: 12px;
+.tut-tip svg {
+  flex: none;
+  margin-top: 2px;
+  color: #ffcc33;
 }
 .tut-end {
   display: flex;
@@ -1408,16 +1725,73 @@ input[type='color'] {
   gap: 8px;
   margin-bottom: 24px;
 }
+
+/* Enlarged screenshot */
+.tut-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(5, 7, 6, 0.88);
+  cursor: zoom-out;
+}
+.tut-lightbox img {
+  max-width: calc(100vw - 48px);
+  max-height: calc(100vh - 48px);
+  border-radius: 10px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}
+.tut-lightbox-close {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--lib-line);
+  border-radius: 50%;
+  background: #1a1e1d;
+  color: var(--lib-ink);
+  cursor: pointer;
+}
+
+@media (max-width: 1000px) {
+  .tut-quick {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 860px) {
-  .tut-layout {
+  .tut-hero,
+  .tut-layout,
+  .tut-row,
+  .tut-row-narrow,
+  .tut-row-narrow.tut-row-reverse,
+  .tut-pair {
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
+    gap: 20px;
+  }
+  .tut-row-narrow .tut-figure {
+    justify-self: center;
+  }
+  .tut-row-reverse > :first-child {
+    order: 0;
   }
   .tut-toc {
     position: static;
   }
+  .tut-hero-text p {
+    font-size: 20px;
+  }
 }
-
+@media (max-width: 480px) {
+  .tut-quick,
+  .tut-compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 /* Table screen: the canvas fills the window; all chrome floats above it. */
 .table-screen {
   height: 100%;
