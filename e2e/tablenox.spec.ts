@@ -814,6 +814,26 @@ test('library: search games, sort them, and switch between grid and list view (r
   await expect(page.getByRole('list', { name: 'Games' })).not.toHaveClass(/is-list/);
 });
 
+test('tutorial: opens from the library, jumps to a section, and is linked from the table menu', async ({ page }) => {
+  await page.getByRole('button', { name: 'Tutorial', exact: true }).click();
+  await expect(page).toHaveURL(/#\/tutorial$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Tutorial' })).toBeVisible();
+
+  const dice = page.getByRole('heading', { level: 2, name: 'Dice' });
+  await expect(dice).not.toBeInViewport();
+  await page.getByRole('navigation', { name: 'Tutorial contents' }).getByRole('button', { name: 'Dice' }).click();
+  await expect(dice).toBeInViewport();
+  await expect(dice).toBeFocused();
+  await expect(page).toHaveURL(/#\/tutorial$/);
+
+  await page.getByRole('button', { name: 'Back to library' }).click();
+  await expect(page).toHaveURL(/#\/$/);
+
+  await newGame(page, 'Tutorial link');
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await expect(page.getByRole('menuitem', { name: 'Tutorial' })).toHaveAttribute('href', '#/tutorial');
+});
+
 test('export, clear data, import restores board and cards with images', async ({ page }) => {
   await newGame(page, 'Portable Game');
   await page

@@ -334,6 +334,9 @@ export function LibraryPage() {
           >
             Add sample game
           </button>
+          <button type="button" className="btn" onClick={() => navigate({ name: 'tutorial' })} title="How to set up a game in Tablenox">
+            <Icon name="help" size={16} /> Tutorial
+          </button>
           {canInstall && (
             <button
               type="button"
@@ -417,6 +420,12 @@ export function LibraryPage() {
           <div className="empty-state">
             <p className="empty-title">The table is empty.</p>
             <p>Start a new game, import a {EXPORT_EXTENSION} file, or add the sample roll-and-write to see how things fit together.</p>
+            <p className="empty-more">
+              New to Tablenox?{' '}
+              <button type="button" className="btn-link" onClick={() => navigate({ name: 'tutorial' })}>
+                Read the tutorial
+              </button>
+            </p>
           </div>
         ) : shown.length === 0 ? (
           <div className="empty-state">

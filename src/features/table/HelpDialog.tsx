@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { routeHref } from '../../app/router';
 
 const ROWS: [string, string][] = [
   ['Drag', 'Move a card, token, die… (locked objects, and boards / holders in Play mode, pan the view instead)'],
@@ -119,7 +120,13 @@ export function HelpDialog({ onClose }: { onClose: () => void }) {
         }}
       >
         <h2 id="help-title">Controls &amp; shortcuts</h2>
-        <p className="hint">Edit and Play work on the same saved game. Every change is saved automatically.</p>
+        <p className="hint">
+          Edit and Play work on the same saved game. Every change is saved automatically. New to Tablenox? Read the{' '}
+          <a href={routeHref({ name: 'tutorial' })} target="_blank" rel="noopener">
+            tutorial
+          </a>
+          .
+        </p>
         <div className="help-scroll">
           <table className="help-table">
             <tbody>

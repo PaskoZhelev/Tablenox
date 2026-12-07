@@ -173,6 +173,9 @@ describe('hash router', () => {
     expect(routeHref({ name: 'library' })).toBe('#/');
     expect(routeHref({ name: 'play', id: 'g1' })).toBe('#/play/g1');
     expect(parseHash(routeHref({ name: 'edit', id: 'g2' }))).toEqual({ name: 'edit', id: 'g2' });
+    expect(parseHash('#/tutorial')).toEqual({ name: 'tutorial' });
+    expect(routeHref({ name: 'tutorial' })).toBe('#/tutorial');
+    expect(parseHash('#/tutorial/x')).toEqual({ name: 'library' });
   });
 });
 

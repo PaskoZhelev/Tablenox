@@ -3,6 +3,7 @@ import { Icon } from '../../components/Icon';
 import { Dropdown } from '../../components/Dropdown';
 import { clampGridSize, MAX_GRID_SIZE, MIN_GRID_SIZE } from '../../domain/geometry';
 import { pasteObjects } from '../../canvas/actions';
+import { routeHref } from '../../app/router';
 import { useTableStore } from '../../state/tableStore';
 import { usePaletteToggle } from './paletteItems';
 
@@ -343,6 +344,17 @@ export function TopBar({
             >
               <Icon name="help" size={16} /> Controls &amp; shortcuts <kbd>?</kbd>
             </button>
+            <a
+              role="menuitem"
+              className="menu-item"
+              href={routeHref({ name: 'tutorial' })}
+              target="_blank"
+              rel="noopener"
+              title="How to set up a game (opens in a new tab)"
+              onClick={close}
+            >
+              <Icon name="library" size={16} /> Tutorial
+            </a>
           </div>
         )}
       </Dropdown>
