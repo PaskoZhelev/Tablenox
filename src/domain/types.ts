@@ -554,6 +554,11 @@ export interface ClickStep extends StepBase {
   type: 'click';
 }
 
+/** Removes every pen stroke, stamp and text note made on the listed sheets (boards / images). */
+export interface ClearStep extends StepBase {
+  type: 'clear';
+}
+
 export type ButtonStep =
   | MoveStep
   | PickStep
@@ -566,6 +571,7 @@ export type ButtonStep =
   | CounterStep
   | CheckStep
   | TimerStep
+  | ClearStep
   | IfStep
   | RepeatStep
   | MessageStep

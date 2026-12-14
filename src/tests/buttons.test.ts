@@ -19,7 +19,7 @@ import {
   withPickCards,
   withPickHolders,
 } from '../domain/buttons';
-import { createObject } from '../domain/objects';
+import { createObject, displayName } from '../domain/objects';
 import { seededSource } from '../domain/random';
 import { cardRotationOf } from '../domain/rules';
 import { parseGame, SchemaError } from '../domain/schema';
@@ -671,6 +671,24 @@ describe('automation buttons', () => {
     expect(resolveTargets(s, ['missing'])).toEqual([]);
   });
 
+  it('clears the pen strokes and text on the listed sheets only, as one undoable change', () => {
+    const { state, button, card } = setup();
+    const board = byKind(state, 'board');
+    const stroke = (id: string, objectId?: string) => ({ id, points: [0, 0, 5, 5], color: '#000', width: 2, opacity: 1, objectId });
+    const note = (id: string, objectId?: string) => ({ id, position: { x: 0, y: 0 }, text: 'x', fontSize: 12, color: '#000', objectId });
+    const s0 = {
+      ...state,
+      annotations: { strokes: [stroke('a', board.id), stroke('b'), stroke('c', 'other')], text: [note('t', board.id), note('u')] },
+    };
+    const cleared = run(s0, { ...button, steps: [step('clear', [board.id])] });
+    expect(cleared.annotations.strokes.map((s) => s.id)).toEqual(['b', 'c']);
+    expect(cleared.annotations.text.map((t) => t.id)).toEqual(['u']);
+    expect(planButton(cleared, { ...button, steps: [step('clear', [board.id])] })).toBeNull();
+    expect(describeStep(s0, step('clear', [board.id]))).toBe(`Clear the drawings on ${displayName(board)}`);
+    expect(canPick(step('clear', []), 'objects', board, button.id)).toBe(true);
+    expect(canPick(step('clear', []), 'objects', card, button.id)).toBe(false);
+  });
+
   it('describes steps', () => {
     const { state, deck, holder } = setup();
     expect(describeStep(state, step('move', [deck.id], { targetIds: [holder.id], deckMode: 'top', count: 2 }))).toBe(
@@ -775,6 +793,7 @@ describe('button persistence', () => {
       step('move', ['d'], { targetIds: ['h'], valueFrom: [] }),
       step('flip', ['d'], { valueFrom: ['x'] }),
       step('roll', ['x'], { mode: 'set', value: 1, valueFrom: ['c'] }),
+      step('clear', ['b']),
     );
     const sized = { ...button, fontSize: 30 };
     const game = { ...fixtureGame(), objects: [...state.objects.filter((o) => o.id !== button.id), sized] };

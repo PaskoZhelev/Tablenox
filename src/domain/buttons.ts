@@ -1,4 +1,5 @@
 import { applyCommand, type Command } from './commands';
+import { MARK_ANCHOR_KINDS } from './annotations';
 import { objectCenter } from './geometry';
 import { joinsHolder } from './holders';
 import { newId } from './ids';
@@ -89,6 +90,7 @@ export const STEP_TYPES: StepType[] = [
   'counter',
   'check',
   'timer',
+  'clear',
   'message',
   'click',
   'if',
@@ -107,6 +109,7 @@ export const STEP_LABELS: Record<StepType, string> = {
   counter: 'Change counter',
   check: 'Check boxes',
   timer: 'Timer',
+  clear: 'Clear drawings',
   message: 'Show message',
   click: 'Click a button',
   if: 'If / else',
@@ -192,6 +195,7 @@ export function createStep(type: StepType): ButtonStep {
     case 'shuffle':
     case 'roll':
     case 'click':
+    case 'clear':
       return { ...base, type };
   }
 }
@@ -207,6 +211,7 @@ const STEP_KINDS: Partial<Record<StepType, ObjectKind[]>> = {
   counter: ['counter', 'deck'],
   check: ['checkbox', 'board', 'deck'],
   timer: ['timer'],
+  clear: [...MARK_ANCHOR_KINDS],
   if: ['die', 'counter', 'deck', 'bag', 'token', 'checkbox', 'card'],
   repeat: [],
   message: [],
@@ -1163,6 +1168,14 @@ function planStep(plan: Plan, step: ButtonStep, random: RandomSource, now: numbe
       return planCheck(plan, step);
     case 'timer':
       return planTimer(plan, step, now);
+    case 'clear': {
+      const sheets = new Set(step.objectIds);
+      const { strokes, text } = plan.state.annotations;
+      const strokeIds = strokes.filter((s) => s.objectId && sheets.has(s.objectId)).map((s) => s.id);
+      const textIds = text.filter((t) => t.objectId && sheets.has(t.objectId)).map((t) => t.id);
+      if (strokeIds.length || textIds.length) plan.emit({ type: 'EraseAnnotations', strokeIds, textIds });
+      return;
+    }
     case 'message':
       plan.messages.push({ text: messageText(plan.state, step), show: step.show });
       return;
@@ -1337,6 +1350,8 @@ export function describeStep(state: TableState, step: ButtonStep): string {
     }
     case 'click':
       return `Click ${what}`;
+    case 'clear':
+      return `Clear the drawings on ${what}`;
   }
 }
 

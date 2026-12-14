@@ -52,6 +52,7 @@ const STEP_ICONS: Record<StepType, IconName> = {
   counter: 'counter',
   check: 'checkbox',
   timer: 'timer',
+  clear: 'eraser',
   message: 'alert',
   click: 'button',
   if: 'sliders',
@@ -72,6 +73,8 @@ const STEP_HINTS: Record<StepType, string> = {
   check: 'Checks, unchecks or toggles checkboxes. A board or holder stands for every checkbox lying on it (e.g. to clear a sheet).',
   timer:
     'Starts, pauses, resets or restarts timers (e.g. start a turn timer when the turn begins). Start also begins a new countdown when one ran out.',
+  clear:
+    'Removes every pen stroke, stamp and text note drawn on the picked boards and images (e.g. to wipe a score sheet for a new game). Marks drawn on the table itself stay.',
   message:
     'Shows a text after the button ran, e.g. what an automated opponent did. {value} in the text becomes the value of the objects picked below, as it is when this step is reached.',
   click:
@@ -339,7 +342,9 @@ function StepFields({
               ? 'Objects to check'
               : step.type === 'click'
                 ? 'Buttons to click'
-                : 'Objects'
+                : step.type === 'clear'
+                  ? 'Boards / images to clear'
+                  : 'Objects'
       }
       source={step.type === 'move' || step.type === 'pick'}
       ids={step.objectIds}
@@ -607,6 +612,7 @@ function StepFields({
       );
     case 'shuffle':
     case 'click':
+    case 'clear':
       return picker;
     case 'if': {
       const measure = step.measure ?? 'value';

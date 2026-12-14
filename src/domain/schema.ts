@@ -119,6 +119,7 @@ export const stepSchema: z.ZodType<ButtonStep> = z.lazy(() =>
     z.object({ id, objectIds, type: z.literal('counter'), mode: z.enum(['add', 'subtract', 'set']), amount: finite, valueFrom }),
     z.object({ id, objectIds, type: z.literal('check'), mode: z.enum(['toggle', 'check', 'uncheck']) }),
     z.object({ id, objectIds, type: z.literal('timer'), mode: z.enum(['start', 'pause', 'toggle', 'reset', 'restart']) }),
+    z.object({ id, objectIds, type: z.literal('clear') }),
     z.object({
       id,
       objectIds,
